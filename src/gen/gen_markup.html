@@ -1,0 +1,52 @@
+<div class="sheet" id="projSheet" role="dialog" aria-modal="true" aria-labelledby="projTitle" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2 id="projTitle">Your designs</h2><button type="button" class="iconbtn" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="proj-new"><button type="button" class="btn primary" data-new="pullover">New pullover</button><button type="button" class="btn primary" data-new="cardigan">New cardigan</button></div>
+    <ul class="proj-list" id="projList"></ul>
+  </div>
+</div>
+<section id="genView" hidden aria-label="Generated design">
+  <div id="gKnit" class="knit" hidden>
+    <div class="knit-wrap">
+      <div class="ctr-phases" role="tablist" aria-label="Part" id="gPhases"></div>
+      <div class="knit-grid">
+        <div class="knit-main">
+          <div class="rowhead">
+            <div class="ctr-head">
+              <span class="ctr-unit" id="gUnit">Row</span>
+              <button type="button" class="ctr-row" id="gRowBtn" aria-label="Current row — tap to jump"><span id="gRow">1</span></button>
+              <form class="ctr-jump" id="gJump" hidden><label for="gJumpIn" class="sr-only">Jump to row</label><span class="inbox"><input id="gJumpIn" type="number" inputmode="numeric" min="1"></span><button type="submit" class="btn primary">Go</button></form>
+            </div>
+            <div class="rowhead-side">
+              <div class="ctr-sub" id="gSub"></div>
+              <div class="ctr-bar" aria-hidden="true"><i id="gBar"></i></div>
+              <div class="rowhead-acts"><button type="button" class="btn" id="gReset">Reset this part</button></div>
+            </div>
+          </div>
+          <div class="kcard"><div class="kcard-head"><h2>This row</h2><span class="hint">The strip shows every stitch, worked from the right</span></div><div id="gThis"></div><div id="gStrip"></div></div>
+        </div>
+        <aside class="knit-side">
+          <div class="kcard" id="gRepCard"><div id="gRep"></div></div>
+          <div class="kcard"><div class="kcard-head"><h2>Coming up</h2></div><ul class="ctr-next" id="gNext"></ul></div>
+        </aside>
+      </div>
+    </div>
+    <div class="thumbbar g2" role="group" aria-label="Count rows"><button type="button" class="ctr-minus" id="gMinus" aria-label="Undo one row">−1</button><button type="button" class="ctr-plus" id="gPlus" aria-label="Row done">+1</button></div>
+  </div>
+  <div id="gPattern" hidden><div class="gp-wrap" id="gPatternBody"></div></div>
+  <div id="gDesign" class="planner" hidden>
+    <div class="design">
+      <nav class="steps-rail" aria-label="Design steps"><p class="rail-k">Design</p><ol id="gSteps"></ol></nav>
+      <div class="design-form"><div id="gForm"></div><div class="step-nav"><button type="button" class="btn" id="gPrev">← Back</button><button type="button" class="btn primary" id="gNextStep">Next →</button></div></div>
+      <aside class="preview" id="gPreview" aria-label="Live preview"></aside>
+    </div>
+  </div>
+</section>
+<div class="sheet" id="kpfSheet" role="dialog" aria-modal="true" aria-labelledby="kpfTitle" hidden>
+  <div class="sheet-card">
+    <div class="sheet-head"><h2 id="kpfTitle">Knit it up in 3D</h2><button type="button" class="iconbtn" data-close aria-label="Close"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <p id="kpfMsg" class="kpf-msg"></p>
+    <textarea id="kpfTxt" class="copy-fb" readonly hidden aria-label="Pattern file"></textarea>
+    <p class="kpf-msg"><a href="https://claude.ai/artifact/RRMj18NbiFJSjsFSF6cWfu" target="_blank" rel="noopener">Open the Knitwear Designer</a> — the file holds every row, stitch by stitch, so it knits exactly this pattern (lace and shaping included). Zoom in there to see the stitches.</p>
+  </div>
+</div>
