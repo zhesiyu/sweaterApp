@@ -1343,6 +1343,12 @@ var Calc = (function () {
     lockBust:  { type: 'len', def: 81,  min: 40,  max: 220, optional: true, label: 'Bust those rows were planned for' },
     lockEase:  { type: 'len', def: 5,   min: -15, max: 50,  optional: true, label: 'Ease those rows were planned for' },
     lockArm:   { type: 'len', def: 26,  min: 10,  max: 80,  optional: true, label: 'Upper arm those rows were planned for' },
+    yarnStartG: { type: 'num', def: 150, min: 1, max: 100000, optional: true, label: 'Yarn you started with: weight' },
+    yarnStartM: { type: 'num', def: 1097, min: 1, max: 1000000, optional: true, label: 'Yarn you started with: length' },
+    yarnLeftG: { type: 'num', def: null, min: 0, max: 100000, optional: true, label: 'Weigh what’s left now' },
+    yarnLeftAt: { type: 'num', def: null, min: 0, max: 100000000, optional: true, label: 'stitches knitted when weighed' },
+    yarnLeftPh: { type: 'select', def: 'yoke', options: ['yoke', 'body', 'sleeve1', 'sleeve2'], label: 'part when weighed' },
+    yarnLeftRow: { type: 'int', def: null, min: 0, max: 100000, optional: true, label: 'row when weighed' },
     yarnSts:   { type: 'int', def: null, min: 1, max: 1000, optional: true, label: 'Swatch: stitches across' },
     yarnRows:  { type: 'int', def: null, min: 1, max: 2000, optional: true, label: 'Swatch: rows' },
     yarnAmt:   { type: 'num', def: null, min: 0.01, max: 100000, optional: true, label: 'Yarn the swatch used' },
@@ -2609,10 +2615,24 @@ var Calc = (function () {
     try { Object.defineProperty(res, '_yarnRows', { value: o, enumerable: false }); } catch (e) {}
     return o;
   }
+  function yarnDone(res, counts) {
+    var rows = yarnRowTotals(res), t = 0;
+    PHASES.forEach(function (ph) { var a = rows[ph], d = counts ? clampDone(counts[ph], a.length) : 0; for (var i = 0; i < d; i++) t += a[i]; });
+    return t;
+  }
+  /* grams per stitch: from a weighing (start − left over the stitches knitted when weighed), else from the swatch.
+     Everything is reported in grams, metres (via start length ÷ start weight) and percent. */
   function yarn(res, counts) {
-    var v = res.inp;
-    if (!(v.yarnSts > 0 && v.yarnRows > 0 && v.yarnAmt > 0)) return { ready: false, unit: v.yarnUnit };
-    var per = v.yarnAmt / (v.yarnSts * v.yarnRows), rows = yarnRowTotals(res), parts = [], totSts = 0, doneSts = 0;
+    var v = res.inp, sG = v.yarnStartG > 0 ? v.yarnStartG : null, sM = v.yarnStartM > 0 ? v.yarnStartM : null,
+        mPerG = sG && sM ? sM / sG : null, perG = null, src = null;
+    if (sG && v.yarnLeftG != null && v.yarnLeftG >= 0 && v.yarnLeftG < sG && v.yarnLeftAt > 0) { perG = (sG - v.yarnLeftG) / v.yarnLeftAt; src = 'weighed'; }
+    else if (v.yarnSts > 0 && v.yarnRows > 0 && v.yarnAmt > 0) {
+      var a = v.yarnAmt / (v.yarnSts * v.yarnRows);
+      if (v.yarnUnit === 'g') { perG = a; src = 'swatch'; } else if (mPerG) { perG = a / mPerG; src = 'swatch'; }
+      else return { ready: false, why: 'len' };
+    }
+    if (perG == null) return { ready: false, why: 'none' };
+    var rows = yarnRowTotals(res), parts = [], totSts = 0, doneSts = 0;
     PHASES.forEach(function (ph) {
       var a = rows[ph], d = counts ? clampDone(counts[ph], a.length) : 0, sts = 0, dn = 0;
       for (var i = 0; i < a.length; i++) { sts += a[i]; if (i < d) dn += a[i]; }
@@ -2621,13 +2641,18 @@ var Calc = (function () {
     var c = res.collar, bRows = Math.max(1, Math.round(v.band * res.gauge.row));
     parts.push({ id: 'collar', name: 'Collar', sts: Math.round(c.rows * (c.pickUp + c.topEdge) / 2), doneSts: 0, tracked: false });
     parts.push({ id: 'bands', name: 'Button bands', sts: 2 * res.bands.approxSts * bRows, doneSts: 0, tracked: false });
-    parts.forEach(function (p) { totSts += p.sts; doneSts += p.doneSts; p.amt = p.sts * per; p.doneAmt = p.doneSts * per; });
+    parts.forEach(function (p) { totSts += p.sts; doneSts += p.doneSts; p.g = p.sts * perG; p.doneG = p.doneSts * perG; });
     parts.forEach(function (p) { p.share = totSts ? p.sts / totSts : 0; });
-    return { ready: true, unit: v.yarnUnit, per: per, sts: totSts, doneSts: doneSts, total: totSts * per, used: doneSts * per,
-             pct: totSts ? 100 * doneSts / totSts : 0, parts: parts };
+    var o = { ready: true, src: src, perG: perG, mPerG: mPerG, sts: totSts, doneSts: doneSts,
+      totalG: totSts * perG, usedG: doneSts * perG, haveG: sG, parts: parts };
+    o.pct = totSts ? 100 * doneSts / totSts : 0;
+    o.toGoG = o.totalG - o.usedG;
+    if (sG) { o.leftG = sG - o.usedG; o.spareG = sG - o.totalG; o.pctOfHave = 100 * o.usedG / sG; o.needPctOfHave = 100 * o.totalG / sG; }
+    if (src === 'weighed') o.weighed = { leftG: v.yarnLeftG, at: v.yarnLeftAt, ph: v.yarnLeftPh, row: v.yarnLeftRow, usedThen: sG - v.yarnLeftG };
+    return o;
   }
 
-  return { yarn: yarn, FIELDS: FIELDS, SLEEVE_LEN_SUGGEST: SLEEVE_LEN_SUGGEST, LACE: LACE, BUF: BUF, defaults: defaults, sanitize: sanitize, compute: compute,
+  return { yarn: yarn, yarnDone: yarnDone, FIELDS: FIELDS, SLEEVE_LEN_SUGGEST: SLEEVE_LEN_SUGGEST, LACE: LACE, BUF: BUF, defaults: defaults, sanitize: sanitize, compute: compute,
            instructions: instructions, pieceChart: pieceChart, chartRuler: chartRuler, pieceSegments: pieceSegments, rowLine: rowLine, fullYokeText: fullYokeText, fullWrittenText: fullWrittenText, groupsFor: groupsFor, shortActions: shortActions, counterCheck: counterCheck, currentRow: currentRow, clampDone: clampDone, cleanState: cleanState, COUNTER_VERSION: COUNTER_VERSION, symbolsFor: symbolsFor, neckRows: neckRows, yokeRowEntry: yokeRowEntry, PHASES: PHASES, PHASE_NAMES: PHASE_NAMES, counterDefault: counterDefault, sanitizeCounter: sanitizeCounter, mergeCounter: mergeCounter, phaseLength: phaseLength, clampRow: clampRow, parseJump: parseJump, counterSet: counterSet, counterStep: counterStep, counterPhase: counterPhase, counterInfo: counterInfo, laceRowOf: laceRowOf, neckRowText: neckRowText, distribute: distribute, sectionCoords: sectionCoords, rowSymbols: rowSymbols, runsOf: runsOf, runText: runText, centredCol: centredCol, frontCol: frontCol, colOf: colOf, pairsFor: pairsFor, scheduleStream: scheduleStream, laceRow: laceRow, consumed: consumed,
            writtenRow: writtenRow, laceWritten: laceWritten, bRow: bRow, diamondNo: diamondNo, diamondStart: diamondStart, diamondRows: diamondRows, chartCell: chartCell, rowDesc: rowDesc, laceInfo: laceInfo, mod: mod };
 })();
@@ -2680,7 +2705,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     { id: 'bustsr', title: 'Bust short rows', hint: 'optional', fields: ['bustOn', 'highBust', 'frontLen', 'backLen', 'shApex', 'apexApex'] },
     { id: 'collar', title: 'Collar', hint: 'picked up later', fields: ['midNeck', 'collarEase', 'collarH'] },
     { id: 'lock', title: 'Already knitted', hint: 'keeps your rows', fields: ['lockRows', 'lockBust', 'lockEase', 'lockArm'] },
-    { id: 'yarn', title: 'Yarn', hint: 'from your swatch', fields: ['yarnSts', 'yarnRows', 'yarnAmt', 'yarnUnit'] }
+    { id: 'yarn', title: 'Yarn', hint: 'weigh as you go', fields: ['yarnStartG', 'yarnStartM', 'yarnLeftG', 'yarnSts', 'yarnRows', 'yarnAmt', 'yarnUnit'] }
   ];
   var HELP = {
     neck: 'Measured around the base of the neck.',
@@ -2713,8 +2738,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     lockBust: 'The bust the knitted rows were planned for (blank = same as now).',
     lockEase: 'The ease the knitted rows were planned for (blank = same as now).',
     lockArm: 'The upper arm the knitted rows were planned for (blank = same as now).',
-    yarnSts: 'Count the stitches across and the rows of your swatch (knit it in the shirt lace: lace uses more yarn per stitch than stockinette).',
-    yarnAmt: 'Unravel the swatch and measure the yarn, or weigh the swatch. Leave blank to hide the yarn estimate.',
+    yarnStartG: 'The whole yarn you have for the shirt, from the label (e.g. 150 g = 1,200 yd ≈ 1,097 m). Weight and length together convert grams to metres.',
+    yarnLeftG: 'Put what’s left on a kitchen scale (without the knitting). The app notes the row you’re on and works out grams per stitch from everything knitted so far, then follows the counter row by row. Weigh again any time to re-tune it.',
+    yarnSts: 'Only needed before you start knitting: count the stitches across and the rows of your swatch (knit it in the shirt lace: lace uses more yarn per stitch than stockinette).',
+    yarnAmt: 'Unravel the swatch and measure the yarn, or weigh the swatch. Once you weigh what’s left, the weighing is used instead.',
     armEase: 'About 3 cm is comfortable for a shirt.',
     sleeveLen: 'Affects the schematic and notes only.',
     highBust: 'Under the arms, above the bust.',
@@ -2741,7 +2768,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
         return '<option value="' + o + '"' + (S[k] === o ? ' selected' : '') + '>' + ({ cap: 'Cap sleeve', half: 'Half sleeve', full: 'Full sleeve', shape: 'Front neck shaping', sr: 'Back-neck short rows (alternative)', m: 'metres', g: 'grams' }[o]) + '</option>';
       }).join('') + '</select></div>';
     } else {
-      var u = k === 'diamonds' ? '◇' : k === 'yarnRows' ? 'rows' : k === 'yarnAmt' ? (S.yarnUnit === 'g' ? 'g' : 'm') : unitLabel(f);
+      var u = k === 'diamonds' ? '◇' : k === 'yarnRows' ? 'rows' : k === 'yarnAmt' ? (S.yarnUnit === 'g' ? 'g' : 'm') : (k === 'yarnStartG' || k === 'yarnLeftG') ? 'g' : k === 'yarnStartM' ? 'm' : unitLabel(f);
       ctl = '<div class="inbox"><input id="' + id + '" data-k="' + k + '" inputmode="decimal" autocomplete="off" value="' + esc(fieldVal(k)) + '"' +
         (f.optional ? ' placeholder="' + (k === 'srPairs' ? 'auto' : '—') + '"' : '') + (HELP[k] ? ' aria-describedby="h-' + k + '"' : '') + '>' +
         (u ? '<span class="u" data-unit-for="' + k + '">' + u + '</span>' : '') + '</div>';
@@ -3792,28 +3819,39 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     renderYarn();
     document.getElementById('ckUndo').disabled = cr.done === 0;
   }
-  function yarnAmt(x, u) { return u === 'g' ? (x < 100 ? trim(x, 1) : Math.round(x)) + ' g' : Math.round(x) + ' m'; }
+  function gTxt(x) { return (Math.abs(x) < 100 ? trim(x, 1) : Math.round(x)) + ' g'; }
+  function mTxt(x, y) { return y.mPerG ? Math.round(x * y.mPerG) + ' m' : ''; }
+  function gm(x, y) { var m = mTxt(x, y); return gTxt(x) + (m ? ' · ' + m : ''); }
+  function pctTxt(p) { return (p < 10 ? trim(p, 1) : Math.round(p)) + '%'; }
   function renderYarn() {
     var res = lastRes, st = document.getElementById('yarnStat'), box = document.getElementById('yarnDerived'), sm = document.getElementById('ckSumYarn');
     if (!res) return;
-    var y = Calc.yarn(res, cstate && cstate.counts), u = y.unit;
-    var ua = document.querySelector('[data-unit-for="yarnAmt"]'); if (ua) ua.textContent = u === 'g' ? 'g' : 'm';
+    var y = Calc.yarn(res, cstate && cstate.counts);
+    var ua = document.querySelector('[data-unit-for="yarnAmt"]'); if (ua) ua.textContent = S.yarnUnit === 'g' ? 'g' : 'm';
     if (!y.ready) {
-      if (st) { st.hidden = false; st.innerHTML = '<div class="k">Yarn used</div><div class="v">—</div><div class="s">Add your swatch →</div>'; } if (sm) sm.textContent = '';
-      if (box) box.innerHTML = 'Enter your swatch’s stitches, rows and the yarn it used to see how much yarn the shirt needs and how much you’ve used.';
+      if (st) { st.hidden = false; st.innerHTML = '<div class="k">Yarn used</div><div class="v">—</div><div class="s">Weigh your yarn →</div>'; } if (sm) sm.textContent = '';
+      if (box) box.innerHTML = y.why === 'len' ? 'Enter the yarn’s length and weight above so the swatch can be turned into grams.' :
+        'Weigh the yarn you have left and enter it above: the app works out grams per stitch from everything you’ve knitted so far (from the counter) and follows you row by row.';
       return;
     }
-    var pct = y.pct < 10 ? trim(y.pct, 1) : Math.round(y.pct);
-    if (st) { st.hidden = false; st.innerHTML = '<div class="k">Yarn used</div><div class="v">' + pct + '%</div><div class="s">' + yarnAmt(y.used, u) + ' of ≈ ' + yarnAmt(y.total, u) + '</div>'; }
-    if (sm) sm.textContent = 'Yarn used ' + pct + '% · ' + yarnAmt(y.used, u) + ' of ≈ ' + yarnAmt(y.total, u);
-    if (box) box.innerHTML = '<b>Whole shirt ≈ ' + yarnAmt(y.total, u) + '</b> (' + yarnAmt(y.total * 1.1, u) + ' with 10% spare) · ' + trim(y.sts / 1000, 1) + 'k stitches.' +
-      '<br><b>Used so far: ' + pct + '%</b> = ' + yarnAmt(y.used, u) + ' from the rows ticked off · ' + yarnAmt(y.total - y.used, u) + ' to go.' +
-      '<table class="yarn-t"><thead><tr><th>Part</th><th>Yarn</th><th>Share</th><th>Done</th></tr></thead><tbody>' +
-      y.parts.map(function (p) {
-        return '<tr><td>' + esc(p.name) + '</td><td>' + yarnAmt(p.amt, u) + '</td><td>' + Math.round(100 * p.share) + '%</td><td>' +
-          (p.tracked ? (p.doneRows >= p.rows ? '✓' : Math.round(100 * p.doneSts / (p.sts || 1)) + '%') : 'not counted') + '</td></tr>';
+    var p = pctTxt(y.pct);
+    if (st) { st.hidden = false; st.innerHTML = '<div class="k">Yarn used</div><div class="v">' + p + '</div><div class="s">' + gm(y.usedG, y) + ' of ≈ ' + gTxt(y.totalG) + '</div>'; }
+    if (sm) sm.textContent = 'Yarn ' + p + ' of the shirt · ' + gm(y.usedG, y) + ' used' + (y.haveG ? ' · ≈ ' + gTxt(y.leftG) + ' left' : '');
+    if (!box) return;
+    var ph = { yoke: 'yoke', body: 'body', sleeve1: 'sleeve 1', sleeve2: 'sleeve 2' };
+    var h = '<b>Whole shirt ≈ ' + gm(y.totalG, y) + '</b> · ' + trim(y.sts / 1000, 1) + 'k stitches' +
+      (y.haveG ? '<br><b>You have ' + gm(y.haveG, y) + '</b>: the shirt needs ' + pctTxt(y.needPctOfHave) + ' of it → ' +
+        (y.spareG >= 0 ? gTxt(y.spareG) + ' spare' + (y.spareG < 0.1 * y.totalG ? ' (less than 10% — tight)' : '') : '<b>short by ' + gTxt(-y.spareG) + '</b>') : '') +
+      '<br><b>Used so far: ' + p + ' of the shirt</b> = ' + gm(y.usedG, y) + (y.haveG ? ' (' + pctTxt(y.pctOfHave) + ' of your yarn)' : '') +
+      '<br>Still to knit ≈ ' + gm(y.toGoG, y) + (y.haveG ? ' · left on hand now ≈ ' + gm(y.leftG, y) : '') +
+      '<br><span class="yarn-note">' + (y.src === 'weighed' ? 'Tuned from your weighing after ' + (ph[y.weighed.ph] || '') + ' row ' + (y.weighed.row || '?') + ': ' + gTxt(y.weighed.usedThen) + ' used for ' + y.weighed.at.toLocaleString() + ' stitches (' + trim(y.perG * 1000, 2) + ' g per 1,000 sts). It follows the counter from there; weigh again any time to re-tune.' : 'From your swatch. Weigh what’s left once you’ve knitted a few rows for a tuned estimate.') + '</span>';
+    h += '<table class="yarn-t"><thead><tr><th>Part</th><th>g</th><th>m</th><th>Share</th><th>Done</th></tr></thead><tbody>' +
+      y.parts.map(function (q) {
+        return '<tr><td>' + esc(q.name) + '</td><td>' + (q.g < 100 ? trim(q.g, 1) : Math.round(q.g)) + '</td><td>' + (y.mPerG ? Math.round(q.g * y.mPerG) : '—') + '</td><td>' + Math.round(100 * q.share) + '%</td><td>' +
+          (q.tracked ? (q.doneRows >= q.rows ? '✓' : Math.round(100 * q.doneSts / (q.sts || 1)) + '%') : 'later') + '</td></tr>';
       }).join('') + '</tbody></table>' +
-      '<span class="yarn-note">Collar and bands are picked up later and are rough estimates; the row counter doesn’t track them.</span>';
+      '<span class="yarn-note">Collar and bands are picked up later and are rough estimates.</span>';
+    box.innerHTML = h;
   }
   function openYarnInputs() {
     if (window.__goStep) { location.hash = '#design'; setTimeout(function () { window.__goStep('yarn'); }, 60); return; }
@@ -3875,6 +3913,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   var inputsEl = document.getElementById('inputs');
   inputsEl.addEventListener('input', onInput);
   inputsEl.addEventListener('change', onInput);
+  inputsEl.addEventListener('change', function (e) {
+    if (!e.target || e.target.id !== 'f-yarnLeftG' || !lastRes) return;
+    if (S.yarnLeftG == null) { S.yarnLeftAt = null; S.yarnLeftRow = null; }
+    else { S.yarnLeftAt = Calc.yarnDone(lastRes, cstate.counts); S.yarnLeftPh = cstate.phase || 'yoke'; S.yarnLeftRow = cstate.counts[S.yarnLeftPh] || 0; }
+    save(); renderYarn();
+  });
   document.getElementById('u-cm').addEventListener('click', function () { setUnit('cm'); });
   document.getElementById('u-in').addEventListener('click', function () { setUnit('in'); });
   var rc = document.getElementById('resetConfirm'), rb = document.getElementById('resetBtn');
