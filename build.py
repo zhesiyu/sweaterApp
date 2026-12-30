@@ -113,7 +113,7 @@ knit = '''<section class="knit" id="counterView" hidden aria-label="Knit">
           </div>
         </div>
         <div class="kcard chartcard">
-          <div class="kcard-head"><h2>The whole row</h2><span class="hint">Drag the strip under the chart to follow your stitch</span></div>
+          <div class="kcard-head"><h2>The whole row</h2><span class="hint">Drag the strip under the chart to follow your stitch</span><button type="button" class="btn simp-btn" id="ctrSimple" data-simple aria-pressed="false">Simplified</button></div>
           ''' + wideCtr + '''
           <details class="key"><summary>Chart key</summary>''' + wideLegend + wideNote + '''</details>
         </div>
@@ -220,6 +220,14 @@ early = '''<script>
 (function(){var ok={'#counter':1,'#planner':1,'#design':1,'#swatch':1};
 if(!ok[location.hash]){var m=null;try{m=localStorage.getItem('rspNext.mode')}catch(e){}
 try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m]?m:'#counter'}}})();
+/* Simplified charts: only the raglan stitches, their increases and SIDE stitches either side; shared by every whole-row chart */
+var SimpleChart=(function(){var K='rspNext.simpleChart',o={on:false,SIDE:5};
+try{o.on=localStorage.getItem(K)==='1'}catch(e){}
+function sync(){[].forEach.call(document.querySelectorAll('[data-simple]'),function(b){b.setAttribute('aria-pressed',String(o.on))})}
+document.addEventListener('DOMContentLoaded',sync);
+document.addEventListener('click',function(e){if(!(e.target.closest&&e.target.closest('[data-simple]')))return;
+o.on=!o.on;try{localStorage.setItem(K,o.on?'1':'0')}catch(er){}sync();document.dispatchEvent(new Event('simplechart'))});
+return o})();
 </script>'''
 out = out[:s0] + '\n' + css + out[s1:]
 out = out.replace('</style>\n</head>', '</style>\n' + early + '\n</head>', 1)

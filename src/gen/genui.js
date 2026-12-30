@@ -293,10 +293,37 @@
     }
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Repeat chart, ' + w + ' stitches by ' + h + ' rows">' + o + '</svg>';
   }
+  /* simplified strip: raglan sts, increases beside them and SIDE sts each way; everything else becomes a gap */
+  function simpleCells(cells) {
+    var keep = [], out = [], any = false;
+    cells.forEach(function (c, i) {
+      if (!c.rag) return;
+      any = keep[i] = true;
+      [-1, 1].forEach(function (d) {
+        for (var k = i + d, s = 0; k >= 0 && k < cells.length && !cells[k].rag && s < SimpleChart.SIDE; k += d) { keep[k] = true; if (!cells[k].m && !cells[k].op) s++; }
+      });
+    });
+    if (!any) return cells;
+    for (var i = 0; i < cells.length; i++) {
+      if (keep[i]) { out.push(cells[i]); continue; }
+      var a = i; while (i + 1 < cells.length && !keep[i + 1]) i++;
+      var run = cells.slice(a, i + 1);
+      if (run.filter(function (c) { return !c.m; }).length <= 3) out = out.concat(run);
+      else out.push({ gap: true, inc: run.filter(function (c) { return c.op; }).length });
+    }
+    return out;
+  }
   function stripSVG(row, P) {
-    var cells = Gen.rowCells(row, P), cs = 14, n = cells.filter(function (c) { return !c.m; }).length, W = n * cs + 4, H = cs + 22, x = W - 2, o = '';
+    var cells = Gen.rowCells(row, P), cs = 14, n = cells.filter(function (c) { return !c.m; }).length;
+    if (SimpleChart.on) cells = simpleCells(cells);
+    var W = cells.reduce(function (a, c) { return a + (c.m ? 0 : c.gap ? 3 : 1); }, 0) * cs + 4, H = cs + 22, x = W - 2, o = '';
     cells.forEach(function (c) {
       if (c.m) { o += '<line x1="' + x + '" y1="2" x2="' + x + '" y2="' + (cs + 8) + '" stroke="var(--warm)" stroke-width="2"/>'; return; }
+      if (c.gap) {
+        x -= 3 * cs;
+        if (c.inc) o += '<text x="' + (x + 1.5 * cs) + '" y="' + (4 + cs * .72) + '" text-anchor="middle" font-size="9" font-weight="700" class="t-acc">+' + c.inc + '</text>';
+        return;
+      }
       x -= cs;
       if (c.op) {
         var lab = /^M1/.test(c.s) ? c.s.slice(1, 3).replace('1', 'M') : /tog|ssk|ssp/.test(c.s) ? (/ssk|ssp/.test(c.s) ? '\\' : '/') : '+';
@@ -391,6 +418,7 @@
       h += '<p class="key-line"><span class="tl">[row ' + (row.pr + 1) + ']</span> = ' + esc(Gen.chartRowText(m.P, row.pr, row.ws)) + ' (' + m.P.w + ' sts)</p>';
     }
     $('gThis').innerHTML = h;
+    $('gSimple').hidden = ph.id !== 'yoke';
     $('gStrip').innerHTML = row.items ? '<div class="wide-scroll"><div class="g-strip">' + stripSVG(row, m.P) + '</div></div>' : '';
     var sc = $('gStrip').querySelector('.wide-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;
     $('gRep').innerHTML = m.P && m.P.ok && row.pr != null ? '<h3>The repeat · row ' + (row.pr + 1) + '</h3><div class="rep-prev">' + chartSVG(m.P, row.pr, 16) + '</div>' : '';
@@ -399,6 +427,7 @@
     $('gNext').innerHTML = up.length ? up.join('') : '<li>Nothing special in the next rows — keep going.</li>';
     renderPill();
   }
+  document.addEventListener('simplechart', function () { if (!$('gKnit').hidden) renderKnit(); });
   function step(dlt) {
     var m = model(), K = ka(m), ph = phaseList(m).filter(function (p) { return p.id === K.phase; })[0];
     K.done[ph.id] = Math.max(0, Math.min(ph.rows.length, (K.done[ph.id] || 0) + dlt));

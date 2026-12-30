@@ -309,6 +309,10 @@ table.nrt tr.full td{white-space:normal;font-size:11.5px;line-height:1.55;color:
 .sw.wide-m1,.sw.wide-co{background:var(--accent-soft);color:var(--accent-strong);font-style:normal;font-size:11px;font-weight:700;text-align:center;line-height:13px}
 .sw.wide-m1{width:auto;min-width:14px;padding:0 2px;font-size:9px;letter-spacing:-.3px}.sw.wide-m1 b{font-size:11px;margin-left:1px}
 
+/* simplified chart toggle */
+.simp-btn{padding:0 14px;font-size:13.5px}
+.simp-btn[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+
 /* stitch strip */
 .st-strip{position:relative;height:52px;border-top:1px dashed var(--line-2);touch-action:pan-y;cursor:pointer;user-select:none;-webkit-user-select:none}
 .st-strip:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
@@ -889,6 +893,14 @@ details.every[open]>summary::after{content:"−"}
 (function(){var ok={'#counter':1,'#planner':1,'#design':1,'#swatch':1};
 if(!ok[location.hash]){var m=null;try{m=localStorage.getItem('rspNext.mode')}catch(e){}
 try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m]?m:'#counter'}}})();
+/* Simplified charts: only the raglan stitches, their increases and SIDE stitches either side; shared by every whole-row chart */
+var SimpleChart=(function(){var K='rspNext.simpleChart',o={on:false,SIDE:5};
+try{o.on=localStorage.getItem(K)==='1'}catch(e){}
+function sync(){[].forEach.call(document.querySelectorAll('[data-simple]'),function(b){b.setAttribute('aria-pressed',String(o.on))})}
+document.addEventListener('DOMContentLoaded',sync);
+document.addEventListener('click',function(e){if(!(e.target.closest&&e.target.closest('[data-simple]')))return;
+o.on=!o.on;try{localStorage.setItem(K,o.on?'1':'0')}catch(er){}sync();document.dispatchEvent(new Event('simplechart'))});
+return o})();
 </script>
 </head>
 <body>
@@ -928,7 +940,7 @@ try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m
               <div class="rowhead-acts"><button type="button" class="btn" id="gReset">Reset this part</button></div>
             </div>
           </div>
-          <div class="kcard"><div class="kcard-head"><h2>This row</h2><span class="hint">The strip shows every stitch, worked from the right</span></div><div id="gThis"></div><div id="gStrip"></div></div>
+          <div class="kcard"><div class="kcard-head"><h2>This row</h2><span class="hint">The strip is worked from the right</span><button type="button" class="btn simp-btn" id="gSimple" data-simple aria-pressed="false">Simplified</button></div><div id="gThis"></div><div id="gStrip"></div></div>
         </div>
         <aside class="knit-side">
           <div class="kcard" id="gRepCard"><div id="gRep"></div></div>
@@ -1003,7 +1015,7 @@ try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m
           </div>
         </div>
         <div class="kcard chartcard">
-          <div class="kcard-head"><h2>The whole row</h2><span class="hint">Drag the strip under the chart to follow your stitch</span></div>
+          <div class="kcard-head"><h2>The whole row</h2><span class="hint">Drag the strip under the chart to follow your stitch</span><button type="button" class="btn simp-btn" id="ctrSimple" data-simple aria-pressed="false">Simplified</button></div>
           <div class="wide" id="wideCtr"><div class="wide-top"><span class="wide-dir"></span><span class="wide-chips"></span></div><div class="wide-scroll" tabindex="0" aria-label="Whole-row chart, scroll sideways"><div class="wide-svg"></div><div class="st-strip" id="stStrip" role="slider" tabindex="0" aria-label="Stitch you are on in this row" aria-valuemin="1" aria-valuemax="1" aria-valuenow="1"></div></div><div class="st-bar" id="stSlider"><button type="button" id="stPrev" aria-label="Previous stitch">−</button><p class="st-info" id="stInfo" aria-live="polite"></p><button type="button" id="stNext" aria-label="Next stitch">+</button></div><div class="wide-mini" tabindex="0" role="scrollbar" aria-orientation="horizontal" aria-label="Overview of the whole row: tap or drag to scroll"></div></div>
           <details class="key"><summary>Chart key</summary><div class="legend wide-legend"><span><i class="sw" style="background:var(--pB)"></i>B diamond (current row)</span><span><i class="sw" style="background:var(--pS)"></i>S / S' zigzag (current row)</span><span><i class="sw" style="background:var(--pS);outline:1px dashed var(--pS-line);outline-offset:-3px"></i>cut-off on the current row, work plain</span><span><i class="sw" style="background:var(--warm-soft)"></i>cut-off, work plain</span><span><i class="sw" style="background:var(--ink-2)"></i>raglan st</span><span><i class="sw" style="border:0;border-left:2px solid var(--warm);border-right:2px solid var(--warm);border-radius:0"></i>marker (sm)</span><span><svg width="14" height="14" aria-hidden="true"><rect width="14" height="14" fill="url(#dotsL)" stroke="var(--line)"/></svg>not made yet</span><span><i class="sw wide-m1">MR</i>M1R</span><span><i class="sw wide-m1">ML</i>M1L</span><span><i class="sw wide-m1">MR<b>·</b></i>M1RP</span><span><i class="sw wide-m1">ML<b>·</b></i>M1LP — made this row (dot = purlwise)</span><span><i class="sw wide-co">c</i>cast on this row</span><span><i class="sw" style="background:var(--info-bg)"></i>plain side/underarm panel</span></div><p class="subtle wide-note">Numbers at the top: "row" = stitch number across the whole outlined row in the order you knit it (RS rows from the right, WS rows from the left) — the same as the stitch slider; "sect" = stitches counted from the marker you meet first, restarting in each section. Numbers at the bottom: lace panel columns S 1–6 and B 1–15, numbered from the right of each panel as on the reference chart and in the written rows (e.g. "B[cols 4–15]").</p></details>
         </div>
@@ -1188,6 +1200,7 @@ try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m
         </select></span></label>
         <label>Rows <span class="inbox"><input id="ychFrom" inputmode="numeric" value="1" aria-label="First row"></span></label>
         <label>to <span class="inbox"><input id="ychTo" inputmode="numeric" value="28" aria-label="Last row"></span></label>
+        <button type="button" class="btn simp-btn" id="ychSimple" data-simple aria-pressed="false">Simplified</button>
       </div>
       <div class="svgbox ych" id="ychSvg"></div>
       <div class="wide" id="wideYch"><div class="wide-top"><span class="wide-dir"></span><span class="wide-chips"></span></div><div class="wide-scroll" tabindex="0" aria-label="Whole-row chart, scroll sideways"><div class="wide-svg"></div></div><div class="wide-mini" tabindex="0" role="scrollbar" aria-orientation="horizontal" aria-label="Overview of the whole row: tap or drag to scroll"></div></div>
@@ -3198,17 +3211,46 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     if (p) g += '<circle cx="' + mx + '" cy="' + (y + cs * 0.8) + '" r="' + (cs * 0.09) + '" fill="var(--accent-strong)"/>';
     return g;
   }
+  /* simplified view: which columns stay (raglan sts, increases beside them, SIDE sts each way); runs of the rest become gaps */
+  function simpleGaps(chart, hiRow, allRows) {
+    if (!SimpleChart.on || chart.phase !== 'yoke') return [];
+    var rows = allRows ? chart.rows : chart.rows.filter(function (r) { return r.n === hiRow; }), keep = [], gaps = [], i;
+    chart.segs.forEach(function (sg) {
+      if (sg.k !== 'rag') return;
+      keep[sg.start] = true;
+      rows.forEach(function (row) {
+        [-1, 1].forEach(function (d) {
+          var n = 0, last = sg.start;
+          for (var c = sg.start + d; c >= 0 && c < chart.ncol && row.cells[c].t !== 'rag' && n < SimpleChart.SIDE; c += d) {
+            if (row.cells[c].t === 'st') { n++; last = c; }
+          }
+          for (c = sg.start; c !== last + d; c += d) keep[c] = true;
+        });
+      });
+    });
+    for (i = 0; i < chart.ncol; i++) {
+      if (keep[i]) continue;
+      var a = i; while (i + 1 < chart.ncol && !keep[i + 1]) i++;
+      if (i - a + 1 > 3) gaps.push({ a: a, b: i });   /* a run of 3 or fewer is no longer than the gap itself */
+    }
+    return gaps;
+  }
   function wideSVG(chart, hiRow, dimOthers) {
     var cs = 12, ml = 30, mr = 30, mt = 48, ncol = chart.ncol, nrow = chart.rows.length, mb = 32;
-    var VW = ml + ncol * cs + mr, VH = mt + nrow * cs + mb, o = [];
-    function X(col) { return ml + (ncol - 1 - col) * cs; }   /* column 0 = first stitch on a RS row = rightmost */
+    var gaps = simpleGaps(chart, hiRow, !dimOthers), gapOf = [], left = [], wid = [], gw = 3 * cs, gridW = 0;
+    gaps.forEach(function (g) { for (var c = g.a; c <= g.b; c++) gapOf[c] = g; });
+    for (var gc = ncol - 1; gc >= 0; gc--) { wid[gc] = gapOf[gc] ? gw / (gapOf[gc].b - gapOf[gc].a + 1) : cs; left[gc] = ml + gridW; gridW += wid[gc]; }
+    var VW = ml + gridW + mr, VH = mt + nrow * cs + mb, o = [];
+    function XL(col) { return left[col]; }
+    function XR(col) { return left[col] + wid[col]; }
+    function X(col) { return left[col] + wid[col] / 2 - cs / 2; }   /* column 0 = first stitch on a RS row = rightmost; the cell is centred on its column */
     var hiIdx = -1, hiY = null; chart.rows.forEach(function (rw, i) { if (rw.n === hiRow) hiIdx = i; });
     var rIdx = hiIdx >= 0 ? hiIdx : chart.rows.length - 1, rRow = chart.rows[rIdx];
     var fromRight = chart.phase.indexOf('sleeve') === 0 ? true : rRow.rs;
     var ruler = Calc.chartRuler(chart, rIdx, fromRight);
     o.push('<svg width="' + VW + '" height="' + VH + '" viewBox="0 0 ' + VW + ' ' + VH + '" role="img" aria-label="Whole-row stitch chart, ' + ncol + ' columns">');
     chart.segs.forEach(function (sg) {
-      var x1 = X(sg.end - 1), w = sg.w * cs;
+      var x1 = XL(sg.end - 1), w = XR(sg.start) - x1;
       if (sg.k === 'sec') o.push('<rect x="' + x1 + '" y="2" width="' + w + '" height="16" rx="4" fill="' + SEG_FILL[sg.sec] + '"/><text x="' + (x1 + w / 2) + '" y="14" text-anchor="middle" font-size="11" font-weight="600" class="t-2">' + esc(sg.label) + '</text>');
       else if (sg.k === 'ua') o.push('<rect x="' + x1 + '" y="2" width="' + w + '" height="16" rx="4" fill="var(--info-bg)"/><text x="' + (x1 + w / 2) + '" y="14" text-anchor="middle" font-size="9.5" class="t-2">' + (w > 70 ? esc(sg.label) : 'UA') + '</text>');
       else o.push('<text x="' + (x1 + cs / 2) + '" y="14" text-anchor="middle" font-size="9" font-weight="700" class="t-2">' + esc(sg.label.length > 3 ? 'R' : sg.label) + '</text>');
@@ -3217,6 +3259,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     var wIdx = []; rRow.cells.forEach(function (c, i) { if (c.t === 'st' || c.t === 'rag' || c.t === 'ua') wIdx.push(i); });
     if (!fromRight) wIdx.reverse();
     wIdx.forEach(function (ci, j) {
+      if (gapOf[ci]) return;
       var num = j + 1, x = X(ci) + cs / 2, major = num === 1 || num % 10 === 0 || j === wIdx.length - 1;
       if (num % 5 === 0 || major) o.push('<line x1="' + x + '" y1="' + (major ? 26 : 28) + '" x2="' + x + '" y2="31" stroke="var(--ink-2)" stroke-width="' + (major ? 1 : .7) + '"/>');
       if (major) o.push('<text x="' + x + '" y="25" text-anchor="middle" font-size="' + (num > 99 ? 7.5 : 8.5) + '" font-weight="700" class="t-2">' + num + '</text>');
@@ -3224,7 +3267,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     o.push('<text x="' + (ml - 4) + '" y="25" text-anchor="end" font-size="7" class="t-muted">row</text><text x="' + (ml - 4) + '" y="' + (mt - 7) + '" text-anchor="end" font-size="7" class="t-muted">sect</text>');
     /* stitch-number ruler (per section, from the marker met first) */
     ruler.forEach(function (rc, i) {
-      if (!rc.st) return;
+      if (!rc.st || gapOf[i]) return;
       var show = rc.st === 1 || rc.st % 5 === 0 || rc.last;
       var x = X(i) + cs / 2;
       o.push('<line x1="' + x + '" y1="' + (mt - (show ? 5 : 3)) + '" x2="' + x + '" y2="' + (mt - 1) + '" stroke="var(--muted)" stroke-width=".8"/>');
@@ -3232,7 +3275,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     });
     chart.rows.slice().reverse().forEach(function (row, ri) {
       var y = mt + ri * cs;
+      gaps.forEach(function (g) {
+        var x = XL(g.b), made = false, inc = 0;
+        for (var c = g.a; c <= g.b; c++) { var t = row.cells[c].t; if (t !== 'none') made = true; if (t === 'm1' || t === 'co') inc++; }
+        o.push('<rect class="gap" x="' + x + '" y="' + y + '" width="' + gw + '" height="' + cs + '" fill="' + (inc ? 'var(--accent-soft)' : made ? 'var(--bg)' : 'url(#dotsL)') + '"/>');
+        /* stitches made inside the gap (front neck increases, centre-front cast-on) must not go unseen */
+        if (inc) o.push('<text x="' + (x + gw / 2) + '" y="' + (y + 9.5) + '" text-anchor="middle" font-size="9" font-weight="700" class="t-acc">+' + inc + '</text>');
+      });
       row.cells.forEach(function (c, i) {
+        if (gapOf[i]) return;
         var x = X(i), bg;
         var pt = c.t === 'st' && row.n === hiRow && c.col ? c.col.type : null;
         if (pt === 'B') bg = 'var(--pB)';                       /* active row: diamond cells blue */
@@ -3256,7 +3307,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
           else if (sy === 'bobble') o.push('<circle cx="' + mx + '" cy="' + my + '" r="4" fill="var(--warm)"/>');
         }
       });
-      o.push('<text x="' + (ml - 4) + '" y="' + (y + 9.5) + '" text-anchor="end" font-size="9" class="t-muted">' + row.n + '</text><text x="' + (ml + ncol * cs + 4) + '" y="' + (y + 9.5) + '" font-size="9" class="t-muted">' + row.n + '</text>');
+      o.push('<text x="' + (ml - 4) + '" y="' + (y + 9.5) + '" text-anchor="end" font-size="9" class="t-muted">' + row.n + '</text><text x="' + (ml + gridW + 4) + '" y="' + (y + 9.5) + '" font-size="9" class="t-muted">' + row.n + '</text>');
       if (row.n === hiRow) hiY = y;
     });
     var yTop = mt - 2, yBot = mt + nrow * cs + 2;
@@ -3275,7 +3326,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
         if (hiY > yR0) o.push('<rect x="0" y="' + (yR0 - 0.5) + '" width="' + VW + '" height="' + (hiY - yR0 + 0.5) + '" fill="var(--bg)" fill-opacity=".68" pointer-events="none"/>');
         if (hiY + cs < yR1) o.push('<rect x="0" y="' + (hiY + cs) + '" width="' + VW + '" height="' + (yR1 - hiY - cs + 0.5) + '" fill="var(--bg)" fill-opacity=".68" pointer-events="none"/>');
       }
-      o.push('<rect x="' + (ml - 1.5) + '" y="' + (hiY - 1.5) + '" width="' + (ncol * cs + 3) + '" height="' + (cs + 3) + '" fill="none" stroke="var(--accent-strong)" stroke-width="2.4" rx="2" pointer-events="none"/>');
+      o.push('<rect x="' + (ml - 1.5) + '" y="' + (hiY - 1.5) + '" width="' + (gridW + 3) + '" height="' + (cs + 3) + '" fill="none" stroke="var(--accent-strong)" stroke-width="2.4" rx="2" pointer-events="none"/>');
       /* stitch slider marker: a guide line through the column and a box on the stitch */
       if (chart.stitchCol !== null && chart.stitchCol !== undefined) {
         var sx = X(chart.stitchCol);
@@ -3287,13 +3338,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     /* S / B colour bar and panel column numbers (numbered from the right of each panel, as on the reference chart) */
     var yb = mt + nrow * cs + 4;
     ruler.forEach(function (rc, i) {
-      if (!rc.j) return;
+      if (!rc.j || gapOf[i]) return;
       o.push('<rect x="' + X(i) + '" y="' + yb + '" width="' + cs + '" height="4" fill="' + (rc.type === 'B' ? 'var(--accent)' : 'var(--warm)') + '" opacity="' + (rc.j % 2 ? 1 : .65) + '"/>');
       o.push('<text x="' + (X(i) + cs / 2) + '" y="' + (yb + 13) + '" text-anchor="middle" font-size="' + (rc.j > 9 ? 6.6 : 7.5) + '" class="' + (rc.type === 'B' ? 't-acc' : 't-warm') + '">' + rc.j + '</text>');
       if (rc.j === 1) o.push('<text x="' + (X(i) + cs / 2) + '" y="' + (yb + 24) + '" text-anchor="middle" font-size="7.5" font-weight="700" class="' + (rc.type === 'B' ? 't-acc' : 't-warm') + '">' + rc.type + '</text>');
     });
     o.push('</svg>');
-    return { svg: o.join(''), width: VW, X: X, cs: cs, rulerRow: rRow.n, fromRight: fromRight };
+    return { svg: o.join(''), width: VW, X: X, L: XL, R: XR, gapOf: gapOf, cs: cs, rulerRow: rRow.n, fromRight: fromRight };
   }
   function wideInit(id) {
     if (WIDE[id]) return WIDE[id];
@@ -3324,19 +3375,19 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
   function renderWide(id, chart, hiRow, rsStart) {
     var w = wideInit(id), out = wideSVG(chart, hiRow, id === 'wideCtr');
-    w.chart = chart; w.startRight = rsStart; w.X = out.X; w.cs = out.cs; w.vw = out.width;
+    w.chart = chart; w.startRight = rsStart; w.X = out.X; w.gapOf = out.gapOf; w.cs = out.cs; w.vw = out.width;
     w.host.innerHTML = out.svg;
     /* minimap: same orientation as the chart */
     var m = ['<svg viewBox="0 0 1000 20" preserveAspectRatio="none" aria-hidden="true">'], tot = out.width;
     chart.segs.forEach(function (sg) {
-      var x1 = out.X(sg.end - 1) / tot * 1000, x2 = (out.X(sg.start) + out.cs) / tot * 1000;
+      var x1 = out.L(sg.end - 1) / tot * 1000, x2 = out.R(sg.start) / tot * 1000;
       m.push('<rect x="' + x1.toFixed(1) + '" y="2" width="' + (x2 - x1).toFixed(1) + '" height="16" fill="' + (sg.k === 'sec' ? SEG_FILL[sg.sec] : sg.k === 'rag' ? 'var(--ink-2)' : 'var(--info-bg)') + '"/>');
     });
     m.push('<rect class="vp" x="0" y="1" width="100" height="18" fill="none" stroke="var(--accent-strong)" stroke-width="2.5" vector-effect="non-scaling-stroke"/></svg>');
     w.mini.innerHTML = m.join('');
     /* section chips, in working order */
     var chips = ['<button type="button" class="start">' + (rsStart ? '⇥ Start of row (right)' : '⇤ Start of row (left)') + '</button>'];
-    chart.segs.forEach(function (sg) { if (sg.k !== 'sec') return; chips.push('<button type="button" data-x1="' + out.X(sg.end - 1) + '" data-x2="' + (out.X(sg.start) + out.cs) + '">' + esc(sg.label) + '</button>'); });
+    chart.segs.forEach(function (sg) { if (sg.k !== 'sec') return; chips.push('<button type="button" data-x1="' + out.L(sg.end - 1) + '" data-x2="' + out.R(sg.start) + '">' + esc(sg.label) + '</button>'); });
     w.chips.innerHTML = chips.join('');
     if (w.first && w.sc.clientWidth > 0) {   /* wait until the chart is actually on screen */
       w.first = false;
@@ -3355,6 +3406,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     var allMode = sec === 'all';
     document.getElementById('ychSvg').hidden = allMode;
     document.getElementById('wideYch').hidden = !allMode;
+    document.getElementById('ychSimple').hidden = !allMode;
     if (allMode) {
       var fa = parseInt(document.getElementById('ychFrom').value, 10), ta = parseInt(document.getElementById('ychTo').value, 10);
       if (!isFinite(fa)) fa = 1; if (!isFinite(ta)) ta = fa + 27;
@@ -3690,6 +3742,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     for (var wr = lo; wr <= hiR; wr++) wrows.push(wr);
     var round = phase.indexOf('sleeve') === 0, wch = Calc.pieceChart(res, phase, wrows);
     var stw = stitchSetup(wch, phase, n, round || info.rs);
+    document.getElementById('ctrSimple').hidden = phase !== 'yoke';
     var wc = renderWide('wideCtr', wch, n, round || info.rs);
     wc.dir.textContent = dirText(info.rs, round);
     stitchAfterRender(wc, stw);
@@ -4036,8 +4089,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     if (stRaf) return;
     stRaf = (window.requestAnimationFrame || setTimeout)(function () { stRaf = 0; renderCounter(); });
   }
-  document.getElementById('stPrev').addEventListener('click', function () { stitchGo(ST.pos - 1); });
-  document.getElementById('stNext').addEventListener('click', function () { stitchGo(ST.pos + 1); });
+  /* − / + step one stitch; in the simplified chart they hop over a gap to the next stitch shown */
+  function stitchStep(d) {
+    if (!ST || !ST.w) return;
+    var g = ST.w.gapOf || [], N = ST.order.length, p = ST.pos + d;
+    while (p > 1 && p < N && g[ST.order[p - 1]]) p += d;
+    stitchGo(p);
+  }
+  document.getElementById('stPrev').addEventListener('click', function () { stitchStep(-1); });
+  document.getElementById('stNext').addEventListener('click', function () { stitchStep(1); });
+  document.addEventListener('simplechart', function () {
+    if (!lastRes) return;
+    yokeChart(lastRes); renderCounter();
+    if (WIDE.wideYch) scrollToStart(WIDE.wideYch);
+  });
   (function () {
     var strip = document.getElementById('stStrip');
     /* nearest stitch of this row to a point on the strip (the strip scrolls with the chart, so x = chart x) */
@@ -6822,10 +6887,37 @@ if (typeof module !== 'undefined') module.exports = KPF;
     }
     return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Repeat chart, ' + w + ' stitches by ' + h + ' rows">' + o + '</svg>';
   }
+  /* simplified strip: raglan sts, increases beside them and SIDE sts each way; everything else becomes a gap */
+  function simpleCells(cells) {
+    var keep = [], out = [], any = false;
+    cells.forEach(function (c, i) {
+      if (!c.rag) return;
+      any = keep[i] = true;
+      [-1, 1].forEach(function (d) {
+        for (var k = i + d, s = 0; k >= 0 && k < cells.length && !cells[k].rag && s < SimpleChart.SIDE; k += d) { keep[k] = true; if (!cells[k].m && !cells[k].op) s++; }
+      });
+    });
+    if (!any) return cells;
+    for (var i = 0; i < cells.length; i++) {
+      if (keep[i]) { out.push(cells[i]); continue; }
+      var a = i; while (i + 1 < cells.length && !keep[i + 1]) i++;
+      var run = cells.slice(a, i + 1);
+      if (run.filter(function (c) { return !c.m; }).length <= 3) out = out.concat(run);
+      else out.push({ gap: true, inc: run.filter(function (c) { return c.op; }).length });
+    }
+    return out;
+  }
   function stripSVG(row, P) {
-    var cells = Gen.rowCells(row, P), cs = 14, n = cells.filter(function (c) { return !c.m; }).length, W = n * cs + 4, H = cs + 22, x = W - 2, o = '';
+    var cells = Gen.rowCells(row, P), cs = 14, n = cells.filter(function (c) { return !c.m; }).length;
+    if (SimpleChart.on) cells = simpleCells(cells);
+    var W = cells.reduce(function (a, c) { return a + (c.m ? 0 : c.gap ? 3 : 1); }, 0) * cs + 4, H = cs + 22, x = W - 2, o = '';
     cells.forEach(function (c) {
       if (c.m) { o += '<line x1="' + x + '" y1="2" x2="' + x + '" y2="' + (cs + 8) + '" stroke="var(--warm)" stroke-width="2"/>'; return; }
+      if (c.gap) {
+        x -= 3 * cs;
+        if (c.inc) o += '<text x="' + (x + 1.5 * cs) + '" y="' + (4 + cs * .72) + '" text-anchor="middle" font-size="9" font-weight="700" class="t-acc">+' + c.inc + '</text>';
+        return;
+      }
       x -= cs;
       if (c.op) {
         var lab = /^M1/.test(c.s) ? c.s.slice(1, 3).replace('1', 'M') : /tog|ssk|ssp/.test(c.s) ? (/ssk|ssp/.test(c.s) ? '\\' : '/') : '+';
@@ -6920,6 +7012,7 @@ if (typeof module !== 'undefined') module.exports = KPF;
       h += '<p class="key-line"><span class="tl">[row ' + (row.pr + 1) + ']</span> = ' + esc(Gen.chartRowText(m.P, row.pr, row.ws)) + ' (' + m.P.w + ' sts)</p>';
     }
     $('gThis').innerHTML = h;
+    $('gSimple').hidden = ph.id !== 'yoke';
     $('gStrip').innerHTML = row.items ? '<div class="wide-scroll"><div class="g-strip">' + stripSVG(row, m.P) + '</div></div>' : '';
     var sc = $('gStrip').querySelector('.wide-scroll'); if (sc) sc.scrollLeft = sc.scrollWidth;
     $('gRep').innerHTML = m.P && m.P.ok && row.pr != null ? '<h3>The repeat · row ' + (row.pr + 1) + '</h3><div class="rep-prev">' + chartSVG(m.P, row.pr, 16) + '</div>' : '';
@@ -6928,6 +7021,7 @@ if (typeof module !== 'undefined') module.exports = KPF;
     $('gNext').innerHTML = up.length ? up.join('') : '<li>Nothing special in the next rows — keep going.</li>';
     renderPill();
   }
+  document.addEventListener('simplechart', function () { if (!$('gKnit').hidden) renderKnit(); });
   function step(dlt) {
     var m = model(), K = ka(m), ph = phaseList(m).filter(function (p) { return p.id === K.phase; })[0];
     K.done[ph.id] = Math.max(0, Math.min(ph.rows.length, (K.done[ph.id] || 0) + dlt));
