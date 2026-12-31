@@ -100,8 +100,3 @@ details.every[open]>summary::after{content:"−"}
 @media (hover:none){.thumbbar .ctr-plus:hover{background:var(--ink);color:var(--bg)}.btn:hover{transform:none}}
 #gPhases button{flex:1 0 auto;min-width:92px}
 @media (max-width:620px){#gPhases button{min-width:84px;flex:0 0 auto}}
-.kpf-msg{font-size:14.5px;color:var(--ink-2);margin:0 0 12px}
-.kpf-msg a{color:var(--accent-strong);font-weight:600}
-.kpf-card{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.kpf-card h2{font-size:28px}
-.kpf-card p{margin:6px 0 0;color:var(--ink-2);font-size:14px;max-width:60ch}

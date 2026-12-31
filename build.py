@@ -186,7 +186,6 @@ planner = '''<main class="planner" id="plannerView">
     </ol></nav>
     <section class="outputs" id="outputs" aria-label="Pattern">
       <header class="p-hero" id="pOverview"><p class="rail-k">Top-down lace raglan · button front · mandarin collar</p><h1>Your shirt, row by row</h1></header>
-      <div class="card kpf-card"><div><h2>See it knitted up in 3D</h2><p>Send this pattern to the Knitwear Designer: it knits every row of it on the dress form, stitch by stitch, lace and shaping included.</p></div><button type="button" class="btn primary" id="kpfShirt">Send to Knitwear Designer</button></div>
       <div id="overviewSlot"></div>
       ''' + grid2 + '''
       <div id="pLace">''' + cards['laceCard'] + '''</div>
@@ -232,7 +231,7 @@ return o})();
 out = out[:s0] + '\n' + css + out[s1:]
 out = out.replace('</style>\n</head>', '</style>\n' + early + '\n</head>', 1)
 shell = open(os.path.join(ROOT, 'src/next/shell2.js'), encoding='utf-8').read()
-genjs = '\n'.join(open(os.path.join(ROOT, 'src/gen', f), encoding='utf-8').read() for f in ['rag.js', 'gen.js', 'kpf.js', 'genui.js'])
+genjs = '\n'.join(open(os.path.join(ROOT, 'src/gen', f), encoding='utf-8').read() for f in ['rag.js', 'gen.js', 'genui.js'])
 i = out.rindex('</body>')
 out = out[:i] + '<script>\n' + shell + '\n</script>\n<script>\n' + genjs + '\n</script>\n' + out[i:]
 open(os.path.join(ROOT, 'index.html'), 'w', encoding='utf-8').write(out)

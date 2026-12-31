@@ -350,7 +350,7 @@
     var h = '<header class="p-hero"><p class="rail-k">' + (res.card ? 'Top-down raglan cardigan' : 'Top-down raglan pullover') + ' · ' + esc(P ? P.name : 'stockinette') + '</p><h1>' + esc(d.name) + '</h1></header>';
     h += '<div class="gstats wide">' + [['Finished chest', f1(res.finBust) + ' cm'], ['Upper arm', f1(res.finArm) + ' cm'], ['Length', f1(res.lengthCm + (res.sr ? res.sr.raiseCm : 0)) + ' cm'], ['Cast on', res.castOn + ' sts'], ['Yarn', res.metres + ' m']].map(function (s) { return '<div class="stat"><div class="k">' + s[0] + '</div><div class="v">' + s[1] + '</div></div>'; }).join('') + '</div>';
     if (res.warnings.length) h += '<div class="warns">' + res.warnings.map(function (w) { return '<div class="callout"><p>' + esc(w.t) + '</p></div>'; }).join('') + '</div>';
-    h += '<div class="pg-actions"><button type="button" class="btn primary" id="gCopy">Copy the whole pattern</button><button type="button" class="btn" id="gKpf">Send to Knitwear Designer</button><span class="copy-status" id="gCopySt" role="status"></span></div><textarea id="gCopyFb" class="copy-fb" hidden></textarea>';
+    h += '<div class="pg-actions"><button type="button" class="btn primary" id="gCopy">Copy the whole pattern</button><span class="copy-status" id="gCopySt" role="status"></span></div><textarea id="gCopyFb" class="copy-fb" hidden></textarea>';
     if (P) {
       var flat = res.card || res.mode === 'front';
       h += '<section class="card" id="gpRepeat"><h2>The repeat</h2><p class="sub">' + P.w + ' stitches × ' + P.h + ' rows, read from the right on right-side rows. Worked on the ' + ['yoke', 'body', 'sleeves'].filter(function (z) { return d.where[z]; }).join(', ') + '.</p><div class="rep-prev">' + chartSVG(P, null, 20) + '</div><ol class="rep-rows">' +
@@ -371,7 +371,6 @@
     $('gPatternBody').innerHTML = h;
   }
   $('gPatternBody').addEventListener('click', function (e) {
-    if (e.target.id === 'gKpf') { var m0 = model(); sendKpf(function () { return KPF.fromGen(Rag, m0.res, m0.G, { name: m0.d.name }); }, e.target); return; }
     if (e.target.id !== 'gCopy') return;
     var m = model(), txt = Rag.plainText(m.res);
     if (m.P && m.P.ok) txt += '\nTHE REPEAT (' + m.P.w + ' sts × ' + m.P.h + ' rows)\n' + m.P.doc.rows.map(function (row, r) { return 'Row ' + (r + 1) + ': ' + Gen.chartRowText(m.P, r, false); }).join('\n') + '\n';
@@ -447,32 +446,6 @@
     if (this.getAttribute('data-sure') !== '1') { this.setAttribute('data-sure', '1'); this.textContent = 'Tap again to reset this part'; return; }
     this.removeAttribute('data-sure'); this.textContent = 'Reset this part';
     var m = model(), K = ka(m); K.done[K.phase] = 0; save(); renderKnit();
-  });
-
-  /* ---------- send a pattern file to the Knitwear Designer ---------- */
-  function sendKpf(make, btn) {
-    var txt, n;
-    try { var P = make(); var bad = KPF.check(P); if (bad.length) throw new Error('rows that don\u2019t add up: ' + bad.slice(0, 2).join('; ')); txt = JSON.stringify(P); n = Math.round(txt.length / 1024); }
-    catch (err) { showKpf('', 'Couldn\u2019t make the pattern file: ' + err.message); return; }
-    var ok = function () { showKpf(null, 'Copied the pattern file (' + n + ' KB). In the Knitwear Designer, press \u201cKnit up a pattern\u2026\u201d, paste it and press \u201cKnit it up\u201d.'); };
-    try { navigator.clipboard.writeText(txt).then(ok, function () { showKpf(txt, 'Copy the pattern file below (select all, copy), then paste it into the Knitwear Designer: \u201cKnit up a pattern\u2026\u201d.'); }); }
-    catch (err) { showKpf(txt, 'Copy the pattern file below (select all, copy), then paste it into the Knitwear Designer: \u201cKnit up a pattern\u2026\u201d.'); }
-  }
-  function showKpf(txt, msg) {
-    $('kpfMsg').textContent = msg;
-    var ta = $('kpfTxt'); ta.hidden = txt == null || txt === ''; if (!ta.hidden) { ta.value = txt; }
-    $('kpfSheet').hidden = false; body.classList.add('sheet-open');
-    if (!ta.hidden) setTimeout(function () { ta.focus(); ta.select(); }, 50);
-  }
-  $('kpfSheet').addEventListener('click', function (e) { if (e.target === this || e.target.closest('[data-close]')) { this.hidden = true; if (!document.querySelector('.sheet:not([hidden])')) body.classList.remove('sheet-open'); } });
-  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('kpfSheet').hidden) { $('kpfSheet').hidden = true; body.classList.remove('sheet-open'); } });
-  var ks = $('kpfShirt');
-  if (ks) ks.addEventListener('click', function () {
-    sendKpf(function () {
-      var S = Calc.defaults(), F = Calc.FIELDS;
-      try { var o = JSON.parse(LS.get('raglanShirtPlanner.v2') || 'null'); if (o && o.S) for (var k in F) if (Object.prototype.hasOwnProperty.call(o.S, k)) S[k] = o.S[k]; } catch (err) {}
-      return KPF.fromShirt(Calc, Calc.compute(S), { name: 'My lace shirt' });
-    }, ks);
   });
 
   /* ---------- pill ---------- */
