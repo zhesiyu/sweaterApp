@@ -885,16 +885,113 @@ details.every[open]>summary::after{content:"−"}
 @media (max-width:620px){#gPhases button{min-width:84px;flex:0 0 auto}}
 </style>
 <script>
+/* Settings that survive closing the app.
+   Browser storage can come back empty when the page is reopened, so every setting is also kept in the viewer's private
+   part of the artifact's database (data/users/<id>/settings/items/<name> = { v, at }). Newest change wins, per setting.
+   Nothing is written until the database has answered, and only what the user changed is ever stamped as new. */
+var Prefs = (function () {
+  'use strict';
+  var KEY = { planner: 'raglanShirtPlanner.v2', swatch: 'raglanShirtPlanner.swatch.v1', awake: 'raglanShirtPlanner.awake',
+    simple: 'rspNext.simpleChart', adv: 'rspNext.adv', ych: 'rspNext.ych', step: 'rspNext.step', mode: 'rspNext.mode' };
+  var VIEW = { step: 1, mode: 1 };        /* where you were: only restored on opening, never changed under you */
+  var BIG = { planner: 1, swatch: 1 };    /* whole documents: an edit made before the saved copy arrives must not replace it */
+  var MAX = 240000, STAMPS = 'rspNext.prefs.at';
+  var ids = Object.keys(KEY), byKey = {}, st = {}, handlers = {}, touched = false, answered = false, coll = null, timer = 0;
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  var stamps = {}; try { stamps = JSON.parse(lsGet(STAMPS) || '{}') || {}; } catch (e) {}
+  ids.forEach(function (id) {
+    byKey[KEY[id]] = id;
+    var v = lsGet(KEY[id]), at = v === null ? 0 : (+stamps[id] || 1);   /* 1 = saved here before settings were synced */
+    st[id] = { v: v, at: at, at0: at, remote: 0, busy: false };
+  });
+  function saveStamps() { var o = {}; ids.forEach(function (id) { if (st[id].at) o[id] = st[id].at; }); lsSet(STAMPS, JSON.stringify(o)); }
+  ['pointerdown', 'keydown', 'click', 'input', 'change'].forEach(function (t) { document.addEventListener(t, function () { touched = true; }, { capture: true, passive: true }); });
+
+  function get(k) { var id = byKey[k]; return id ? st[id].v : lsGet(k); }
+  function set(k, v) {
+    var id = byKey[k]; if (!id) { lsSet(k, v); return; }
+    var s = st[id]; v = String(v); if (s.v === v) return;
+    s.v = v; lsSet(k, v);
+    if (!touched) return;                 /* values the page fills in by itself while opening are not choices */
+    s.at = Math.max(Date.now(), s.at + 1); saveStamps();
+    clearTimeout(timer); timer = setTimeout(flush, 500);
+  }
+  function write(id, retry) {
+    var s = st[id];
+    if (!coll || !answered || s.busy || s.v === null || s.at <= s.remote || s.v.length > MAX) return;
+    var at = s.at; s.busy = true;
+    coll.doc(id).set({ v: s.v, at: at }).then(function () { s.busy = false; s.remote = Math.max(s.remote, at); write(id); }, function (e) {
+      s.busy = false;
+      if (!retry && (!e || !e.code || e.code === 'unavailable')) setTimeout(function () { write(id, true); }, 400 + Math.random() * 800);
+    });
+  }
+  function flush() { clearTimeout(timer); ids.forEach(function (id) { write(id); }); }
+  function adopt(id, v, at) {
+    var s = st[id], old = s.v; s.v = v; s.at = at; lsSet(KEY[id], v); saveStamps();
+    if (old !== v && handlers[id]) try { handlers[id](v); } catch (e) { if (window.console) console.error(e); }
+  }
+  /* saved swatches that only exist on this device join the synced list instead of being replaced by it */
+  function joinSwatches(mine, theirs) {
+    try {
+      var a = JSON.parse(mine), b = JSON.parse(theirs), has = {}; b.lib = b.lib || [];
+      b.lib.forEach(function (x) { has[x.name] = 1; });
+      var extra = (a.lib || []).filter(function (x) { return !has[x.name]; });
+      if (!extra.length) return null;
+      b.lib = b.lib.concat(extra); var out = JSON.stringify(b); return out.length > MAX ? null : out;
+    } catch (e) { return null; }
+  }
+  function onRemote(snap) {
+    var sure = !(snap.metadata && snap.metadata.fromCache), first = sure && !answered, got = {};
+    snap.docs.forEach(function (d) { var x = d.data(); if (st[d.id] && x && typeof x.v === 'string' && +x.at > 0) got[d.id] = { v: x.v, at: +x.at }; });
+    if (sure) answered = true;
+    ids.forEach(function (id) {
+      var r = got[id], s = st[id]; if (!r) return;
+      s.remote = Math.max(s.remote, r.at);
+      if (VIEW[id]) { if (first && !s.at0 && !touched) adopt(id, r.v, r.at); return; }
+      if (r.at > s.at || (first && BIG[id] && s.at0 <= 1 && s.at > 1)) {
+        var joined = id === 'swatch' && s.at0 === 1 && s.remote === r.at && s.v ? joinSwatches(s.v, r.v) : null;
+        if (id === 'planner' && s.at0 === 1 && s.v && s.v !== r.v) lsSet(KEY[id] + '.beforeSync', s.v);
+        s.at0 = r.at;
+        adopt(id, joined || r.v, joined ? Math.max(Date.now(), r.at + 1) : r.at);
+      }
+    });
+    if (sure) { flush(); note(true); }
+  }
+  function note(on) {
+    var el = document.getElementById('prefNote'); if (!el) return;
+    el.textContent = on ? 'Your settings are saved to your Claude account, so they’re back when you reopen the app. All maths runs locally on this page.'
+      : 'Your settings are remembered on this device when your browser allows it. All maths runs locally on this page.';
+  }
+  function start() {
+    var c = window.claude; if (!c || typeof c.use !== 'function') return;
+    Promise.all([c.use('db'), c.use('user')]).then(function (a) {
+      if (!a[0] || !a[1]) return;
+      return Promise.resolve(a[1].id()).then(function (uid) {
+        if (!uid) return;
+        coll = a[0].collection('data/users/' + uid + '/settings/items');
+        coll.onSnapshot(onRemote, function () { coll = null; note(false); });
+      });
+    }).catch(function () {});
+  }
+  document.addEventListener('DOMContentLoaded', start);   /* after every part of the page has registered its handler */
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flush(); });
+  window.addEventListener('pagehide', flush);
+  return { get: get, set: set, on: function (id, fn) { handlers[id] = fn; }, touched: function () { return touched; }, fits: function (v) { return v.length <= MAX; } };
+})();
 (function(){var ok={'#counter':1,'#planner':1,'#design':1,'#swatch':1};
-if(!ok[location.hash]){var m=null;try{m=localStorage.getItem('rspNext.mode')}catch(e){}
+if(!ok[location.hash]){var m=Prefs.get('rspNext.mode');
+Prefs.on('mode',function(v){if(ok[v]&&location.hash!==v)location.hash=v});
 try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m]?m:'#counter'}}})();
 /* Simplified charts: only the raglan stitches, their increases and SIDE stitches either side; shared by every whole-row chart */
 var SimpleChart=(function(){var K='rspNext.simpleChart',o={on:false,SIDE:5};
-try{o.on=localStorage.getItem(K)==='1'}catch(e){}
+o.on=Prefs.get(K)==='1';
 function sync(){[].forEach.call(document.querySelectorAll('[data-simple]'),function(b){b.setAttribute('aria-pressed',String(o.on))})}
 document.addEventListener('DOMContentLoaded',sync);
 document.addEventListener('click',function(e){if(!(e.target.closest&&e.target.closest('[data-simple]')))return;
-o.on=!o.on;try{localStorage.setItem(K,o.on?'1':'0')}catch(er){}sync();document.dispatchEvent(new Event('simplechart'))});
+set(!o.on);Prefs.set(K,o.on?'1':'0')});
+function set(on){o.on=on;sync();document.dispatchEvent(new Event('simplechart'))}
+Prefs.on('simple',function(v){set(v==='1')});
 return o})();
 </script>
 </head>
@@ -967,7 +1064,7 @@ return o})();
         <div class="set-reset"><button type="button" class="btn" id="resetBtn">Reset inputs</button>
         <div class="reset-confirm" id="resetConfirm" role="group" aria-label="Confirm reset"><span>Reset every input?</span><button type="button" class="btn danger" id="resetYes">Reset</button><button type="button" class="btn" id="resetNo">Cancel</button></div></div></div>
     </div>
-    <p class="footnote">Your inputs are remembered on this device when your browser allows it. All maths runs locally on this page.</p>
+    <p class="footnote" id="prefNote">Your settings are remembered on this device when your browser allows it. All maths runs locally on this page.</p>
   </div>
 </div>
 <section class="knit" id="counterView" hidden aria-label="Knit">
@@ -2668,7 +2765,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
 
   function load() {
     try {
-      var raw = window.localStorage && window.localStorage.getItem(KEY);
+      var raw = Prefs.get(KEY);
       if (!raw) return;
       var o = JSON.parse(raw);
       if (o && o.S) for (var k in F) if (Object.prototype.hasOwnProperty.call(o.S, k)) S[k] = o.S[k];
@@ -2685,8 +2782,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
       if (o && (o.unit === 'in' || o.unit === 'cm')) unit = o.unit;
     } catch (e) { /* storage unavailable */ }
   }
-  function save() { try { window.localStorage.setItem(KEY, JSON.stringify({ S: S, unit: unit, rep12: true, shape1: true, arm1: true, lock1: true })); } catch (e) {} }
-  function clearSaved() { try { window.localStorage.removeItem(KEY); } catch (e) {} }
+  function save() { Prefs.set(KEY, JSON.stringify({ S: S, unit: unit, rep12: true, shape1: true, arm1: true, lock1: true })); }
 
   function toDisp(cm) { return unit === 'in' ? cm / 2.54 : cm; }
   function fromDisp(x) { return unit === 'in' ? x * 2.54 : x; }
@@ -3624,6 +3720,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     clearTimeout(sync.timer); sync.timer = setTimeout(flushWrite, 600);
   }
   function flushWrite() {
+    if (!sync.loaded) return;   /* never save over a row count that has not been read yet; onRemote picks it up */
     if (!sync.ref || sync.writing || !sync.dirty) return;
     sync.dirty = false; sync.writing = true;
     var body = JSON.parse(JSON.stringify(cstate)), retried = false;
@@ -3643,11 +3740,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
   function onRemote(snap) {
     if (!snap) return;
-    if (!(snap.metadata && snap.metadata.fromCache)) { clearTimeout(sync.loadTimer); sync.loaded = true; }
+    var first = !sync.loaded && !(snap.metadata && snap.metadata.fromCache);
+    if (first) { clearTimeout(sync.loadTimer); sync.loaded = true; }
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
     var rawRemote = snap.exists ? snap.data() : null, remote = rawRemote ? Calc.cleanState(Calc.sanitizeCounter(rawRemote)) : null;
     var remoteOld = rawRemote && !(Number(rawRemote.version) >= 2);
-    if (remote && remote.updatedAt > cstate.updatedAt) { var oy = cstate.counts.yoke; cstate = remote; saveCounterLocal(); renderCounter(); renderChecks(); if (oy !== remote.counts.yoke && location.hash !== '#counter') refreshMarkers(); }
+    if (remote && (remote.updatedAt > cstate.updatedAt || (first && sync.blankStart))) { var oy = cstate.counts.yoke; cstate = remote; saveCounterLocal(); renderCounter(); renderChecks(); if (oy !== remote.counts.yoke && location.hash !== '#counter') refreshMarkers(); }
     else if ((!remote && cstate.updatedAt > 0) || (remote && remote.updatedAt < cstate.updatedAt)) { if (!sync.writing) scheduleWrite(); return; }
     if (remoteOld && !sync.writing) { scheduleWrite(); return; }   /* rewrite a v1 doc in the v2 shape */
     if (!sync.dirty && !sync.writing) setSync(sync.loaded ? 'synced' : 'connecting');
@@ -3945,6 +4043,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
 
   load();
+  Prefs.on('planner', function () {   /* saved inputs arrived from the account */
+    S = Calc.defaults(); unit = 'cm'; load(); refreshInputValues();
+    document.getElementById('u-cm').setAttribute('aria-pressed', String(unit === 'cm'));
+    document.getElementById('u-in').setAttribute('aria-pressed', String(unit === 'in'));
+    render(); renderCounter();
+  });
   buildInputs();
   refreshInputValues();
   document.getElementById('u-cm').setAttribute('aria-pressed', String(unit === 'cm'));
@@ -3964,10 +4068,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   rb.addEventListener('click', function () { rc.classList.add('show'); rb.style.display = 'none'; document.getElementById('resetNo').focus(); });
   document.getElementById('resetNo').addEventListener('click', function () { rc.classList.remove('show'); rb.style.display = ''; rb.focus(); });
   document.getElementById('resetYes').addEventListener('click', function () {
-    S = Calc.defaults(); clearSaved(); selRow = null;
+    S = Calc.defaults(); save(); selRow = null;
     rc.classList.remove('show'); rb.style.display = ''; refreshInputValues(); render(); rb.focus();
   });
-  ['ychSec', 'ychFrom', 'ychTo'].forEach(function (id) { document.getElementById(id).addEventListener(id === 'ychSec' ? 'change' : 'input', function () { if (lastRes) yokeChart(lastRes); }); });
+  var YCH = ['ychSec', 'ychFrom', 'ychTo'];
+  function ychLoad(v) { try { (JSON.parse(v) || []).forEach(function (x, i) { if (YCH[i] && typeof x === 'string') document.getElementById(YCH[i]).value = x; }); } catch (e) {} }
+  YCH.forEach(function (id) { document.getElementById(id).addEventListener(id === 'ychSec' ? 'change' : 'input', function () {
+    Prefs.set('rspNext.ych', JSON.stringify(YCH.map(function (q) { return document.getElementById(q).value; }))); if (lastRes) yokeChart(lastRes);
+  }); });
+  ychLoad(Prefs.get('rspNext.ych'));
+  Prefs.on('ych', function (v) { ychLoad(v); if (lastRes) yokeChart(lastRes); });
   document.getElementById('copyBtn').addEventListener('click', function () { copyText(document.getElementById('instr').textContent, 'copyStatus', 'copyFallback', 'copyArea'); });
   document.getElementById('copyLaceBtn').addEventListener('click', function () { copyText(Calc.laceWritten(), 'copyLaceStatus', 'copyLaceFallback', 'copyLaceArea'); });
   document.getElementById('warns').addEventListener('toggle', function (e) { var d = e.target; if (d && d.getAttribute && d.getAttribute('data-wid')) openWarn[d.getAttribute('data-wid')] = d.open; }, true);
@@ -3976,6 +4086,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   renderChart();
   (function () {
     var raw = null; try { raw = JSON.parse(window.localStorage.getItem(CKEY) || 'null'); } catch (e) {}
+    sync.blankStart = !loadCounterLocal();   /* storage came back empty: the account's count wins over taps made while loading */
     cstate = Calc.mergeCounter(loadCounterLocal(), null);
     if (raw && !(Number(raw.version) >= 2)) saveCounterLocal();   /* migrate the saved v1 copy in place (done = old row − 1) */
   })();
@@ -4122,7 +4233,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
      Stays on for 30 minutes after the last tap or key press; any tap restarts the timer. */
   var AWAKE_KEY = 'raglanShirtPlanner.awake', IDLE_MS = 30 * 60 * 1000;
   var AW = { on: true, until: 0, lock: null, video: null, mode: '', blocked: false };
-  try { AW.on = localStorage.getItem(AWAKE_KEY) !== 'off'; } catch (e) {}
+  AW.on = Prefs.get(AWAKE_KEY) !== 'off';
+  Prefs.on('awake', function (v) { AW.on = v !== 'off'; if (AW.on) { AW.until = Date.now() + IDLE_MS; awakeAcquire(false); } else awakeRelease(); awakeUI(); });
   var NS_MP4 = 'data:video/mp4;base64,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', NS_WEBM = 'data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAg5EU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggGETbuMU6uEHFO7a1Osgggj7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfYAAAAAAAFlSua0CmrgEAAAAAAAA414EBc8WIJR7Tt9gAkgScgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4ImwgRC6gRCagQKuAQAAAAAAAFzXgQJzxYjqvuvG9SrEPJyBACK1nIN1bmSIgQCGhkFfT1BVU1aqg2MuoFa7hATEtACDgQLhkZ+BAbWIQL9AAAAAAABiZIEQY6KTT3B1c0hlYWQBATgBQB8AAAAAABJUw2dA1nNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WIJR7Tt9gAkgRnyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMABzc9djwItjxYjqvuvG9SrEPGfIokWjh0VOQ09ERVJEh5VMYXZjNjAuMzEuMTAyIGxpYm9wdXNnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwODAwMDAwMAAfQ7Z1Rb3ngQCji4IAAIAIC+Y7I6tgo6OBAACAEAIAnQEqEAAQAABHCIWFiIWEiAICAAwNYAD+/6tQgKOKggAVgAgIrLMOxqOKggApgAgIrLMOxqOKggA9gAgIrLMOxqOKggBRgAgIrLMOxqOKggBlgAgIrLMOxqOKggB5gAgIrLMOxqOKggCNgAgIrLMOxqOKggChgAgIrLMOxqOKggC1gAgIrLMOxqOKggDJgAgIrLMOxqOVgQDIALEBAAEQEAAYABhYL/QACAAAo4qCAN2ACAissw7Go4qCAPGACAissw7Go4qCAQWACAissw7Go4qCARmACAissw7Go4qCAS2ACAissw7Go4qCAUGACAissw7Go4qCAVWACAissw7Go4qCAWmACAissw7Go4qCAX2ACAissw7Go4qCAZGACAissw7Go5WBAZAAsQEAARAQABgAGFgv9AAIAACjioIBpYAICKyzDsajioIBuYAICKyzDsajioIBzYAICKyzDsajioIB4YAICKyzDsajioIB9YAICKyzDsajioICCYAICKyzDsajioICHYAICKyzDsajioICMYAICKyzDsajioICRYAICKyzDsajioICWYAICKyzDsajlYECWACxAQABEBAAGAAYWC/0AAgAAKOKggJtgAgIrLMOxqOKggKBgAgIrLMOxqOKggKVgAgIrLMOxqOKggKpgAgIrLMOxqOKggK9gAgIrLMOxqOKggLRgAgIrLMOxqOKggLlgAgIrLMOxqOKggL5gAgIrLMOxqOKggMNgAgIrLMOxqOKggMhgAgIrLMOxqOVgQMgALEBAAEQEAAYABhYL/QACAAAo4qCAzWACAissw7Go4qCA0mACAissw7Go4qCA12ACAissw7Go4qCA3GACAissw7Go4qCA4WACAissw7Go4qCA5mACAissw7Go4qCA62ACAissw7Go4qCA8GACAissw7Go4qCA9WACAissw7Go4qCA+mACAissw7Go5WBA+gAsQEAARAQABgAGFgv9AAIAACjioID/YAICKyzDsajioIEEYAICKyzDsajioIEJYAICKyzDsajioIEOYAICKyzDsajioIETYAICKyzDsajioIEYYAICKyzDsajioIEdYAICKyzDsajioIEiYAICKyzDsajioIEnYAICKyzDsajioIEsYAICKyzDsajlYEEsACxAQABEBAAGAAYWC/0AAgAAKOKggTFgAgIrLMOxqOKggTZgAgIrLMOxqOKggTtgAgIrLMOxqOKggUBgAgIrLMOxqOKggUVgAgIrLMOxqOKggUpgAgIrLMOxqOKggU9gAgIrLMOxqOKggVRgAgIrLMOxqOKggVlgAgIrLMOxqOKggV5gAgIrLMOxqOVgQV4ALEBAAEQEBRgAGFgv9AAIAAAo4qCBY2ACAissw7Go4qCBaGACAissw7Go4qCBbWACAissw7Go4qCBcmACAissw7Go4qCBd2ACAissw7Go4qCBfGACAissw7Go4qCBgWACAissw7Go4qCBhmACAissw7Go4qCBi2ACAissw7Go4qCBkGACAissw7Go5WBBkAAsQEAARAQABgAGFgv9AAIAACjioIGVYAICKyzDsajioIGaYAICKyzDsajioIGfYAICKyzDsajioIGkYAICKyzDsajioIGpYAICKyzDsajioIGuYAICKyzDsajioIGzYAICKyzDsajioIG4YAICKyzDsajioIG9YAICKyzDsajioIHCYAICKyzDsajlYEHCACxAQABEBAAGAAYWC/0AAgAAKOKggcdgAgIrLMOxqOKggcxgAgIrLMOxqOKggdFgAgIrLMOxqOKggdZgAgIrLMOxqOKggdtgAgIrLMOxqOKggeBgAgIrLMOxqOKggeVgAgIrLMOxqOKggepgAgIrLMOxqOKgge9gAgIrLMOxqCToYqCB9EACAissw7GdaKEAM3+YBxTu2uRu4+zgQC3iveBAfGCAmDwgRA=';
   function awakeVideo() {
     if (AW.video) return AW.video;
@@ -4171,7 +4283,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
   document.getElementById('awakeBtn').addEventListener('click', function () {
     AW.on = !AW.on;
-    try { localStorage.setItem(AWAKE_KEY, AW.on ? 'on' : 'off'); } catch (e) {}
+    Prefs.set(AWAKE_KEY, AW.on ? 'on' : 'off');
     if (AW.on) { AW.until = Date.now() + IDLE_MS; AW.blocked = false; awakeAcquire(true); } else awakeRelease();
     awakeUI();
   });
@@ -4520,7 +4632,7 @@ var SwatchUI = (function () {
 
   /* ---------- storage ---------- */
   function load() {
-    var o = null; try { o = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+    var o = null; try { o = JSON.parse(Prefs.get(SKEY) || 'null'); } catch (e) {}
     if (o && o.cur) doc = Swatch.sanitize(o.cur);
     if (o && Array.isArray(o.lib)) lib = o.lib.map(function (x) { return { name: String(x.name || 'Swatch'), doc: Swatch.sanitize(x.doc) }; }).filter(function (x) { return x.doc; });
     if (o && o.ui) ['tool', 'stitch', 'yarn', 'pS', 'pC', 'cs', 'side', 'fit', 'pz', 'tap'].forEach(function (k) { if (o.ui[k] !== undefined) ui[k] = o.ui[k]; });
@@ -4531,10 +4643,10 @@ var SwatchUI = (function () {
   }
   function saveSoon() {
     clearTimeout(dirtyT);
-    dirtyT = setTimeout(function () { try { localStorage.setItem(SKEY, JSON.stringify({ cur: doc, lib: lib, ui: ui })); } catch (e) {} }, 250);
+    dirtyT = setTimeout(function () { Prefs.set(SKEY, JSON.stringify({ cur: doc, lib: lib, ui: ui })); }, 250);
   }
   function plannerGauge() {
-    var S = null; try { S = (JSON.parse(localStorage.getItem(PKEY) || 'null') || {}).S; } catch (e) {}
+    var S = null; try { S = (JSON.parse(Prefs.get(PKEY) || 'null') || {}).S; } catch (e) {}
     var d = Calc.defaults(); S = S || d;
     function g(n, l, dn, dl) { var a = +S[n] || d[dn], b = +S[l] || d[dl]; return a / b * 10; }
     return { sts: g('lSts', 'lStsLen', 'lSts', 'lStsLen'), rows: g('lRows', 'lRowsLen', 'lRows', 'lRowsLen') };
@@ -5263,7 +5375,7 @@ var SwatchUI = (function () {
       var i = -1; lib.forEach(function (x, k) { if (x.name === nm) i = k; });
       var entry = { name: nm, doc: Swatch.clone(doc) };
       if (i >= 0) lib[i] = entry; else lib.push(entry);
-      saveSoon(); syncInputs(); flash('Saved “' + nm + '” on this device.');
+      saveSoon(); syncInputs(); flash(Prefs.fits(JSON.stringify({ cur: doc, lib: lib, ui: ui })) ? 'Saved “' + nm + '”.' : 'Saved “' + nm + '” on this device only: the library is too big to sync. Delete a few swatches.');
     });
     $('swLib').addEventListener('change', function () {
       var i = this.value; if (i === '') return; var x = lib[+i]; if (!x) return;
@@ -5313,6 +5425,11 @@ var SwatchUI = (function () {
     if (!built) { built = true; load(); buildPalette(); buildYarns(); bind(); syncInputs(); }
     changed(false);
   }
+  Prefs.on('swatch', function () {   /* saved swatches arrived from the account */
+    if (!built) return;
+    clearTimeout(dirtyT); doc = null; lib = []; undo = []; redo = []; load(); buildYarns(); syncInputs(); syncTap();
+    if (!$('swatchView').hidden) changed(false);
+  });
   return { show: show, _state: function () { return { doc: doc, ui: ui, lib: lib }; }, _render: renderPreview };
 })();
 
@@ -5321,7 +5438,7 @@ var SwatchUI = (function () {
 <script>
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var LS = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var LS = Prefs;
   var MODES = { '#counter': 'knit', '#planner': 'pattern', '#design': 'design', '#swatch': 'swatch' };
   var body = document.body, lastMode = null;
 
@@ -5387,6 +5504,8 @@ var SwatchUI = (function () {
   $('advOn').checked = LS.get('rspNext.adv') === '1';
   function applyAdv() { $('inputs').classList.toggle('show-adv', $('advOn').checked); LS.set('rspNext.adv', $('advOn').checked ? '1' : '0'); }
   $('advOn').addEventListener('change', applyAdv); applyAdv();
+  Prefs.on('adv', function (v) { $('advOn').checked = v === '1'; applyAdv(); });
+  Prefs.on('step', function (v) { if (STEP_IDS.indexOf(v) >= 0) goStep(v, false); });
   if (window.MutationObserver) new MutationObserver(function () { if (!applying) applyStep(); }).observe($('inputs'), { childList: true });
   /* stop the section summaries from closing a step */
   $('inputs').addEventListener('click', function (e) { var s = e.target.closest('details.sec > summary'); if (s) e.preventDefault(); });
@@ -6412,7 +6531,7 @@ if (typeof module !== 'undefined') module.exports = Gen;
 
   /* ---------- store ---------- */
   function uid() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-  var store = null;
+  var store = null, blankStart = !LS.get(KEY);
   try { store = JSON.parse(LS.get(KEY) || 'null'); } catch (e) { store = null; }
   if (!store || !Array.isArray(store.list)) store = { v: 1, cur: 'shirt', list: [], updatedAt: 0 };
   function cur() { return store.list.filter(function (d) { return d.id === store.cur; })[0] || null; }
@@ -6570,7 +6689,7 @@ if (typeof module !== 'undefined') module.exports = Gen;
   function swatchSources() {
     var out = [['none', 'Stockinette (no repeat)']];
     Swatch.PRESETS.forEach(function (p) { if (p.id !== 'st') out.push(['preset:' + p.id, p.name]); });
-    var st = null; try { st = JSON.parse(LS.get('raglanShirtPlanner.swatch.v1') || 'null'); } catch (e) {}
+    var st = null; try { st = JSON.parse(Prefs.get('raglanShirtPlanner.swatch.v1') || 'null'); } catch (e) {}
     if (st && st.lib) st.lib.forEach(function (it, k) { out.push(['saved:' + k, 'Saved swatch: ' + (it.name || 'Swatch ' + (k + 1))]); });
     if (st && st.cur) out.push(['open', 'The chart open in the Swatch tab' + (st.cur.name ? ' (' + st.cur.name + ')' : '')]);
     return { list: out, st: st };
@@ -6863,9 +6982,9 @@ if (typeof module !== 'undefined') module.exports = Gen;
   /* ---------- sync across devices (same database as the row counter) ---------- */
   (function sync() {
     if (!window.claude || !window.claude.use) return;
-    var ref = null, busy = false, again = false;
+    var ref = null, busy = false, again = false, answered = false;
     function push() {
-      if (!ref) return;
+      if (!ref || !answered) return;   /* never save over designs that have not been read yet */
       if (busy) { again = true; return; }
       busy = true;
       var body0 = { store: JSON.stringify(store), updatedAt: store.updatedAt || Date.now() };
@@ -6878,10 +6997,17 @@ if (typeof module !== 'undefined') module.exports = Gen;
       return user.id().then(function (id) {
         ref = db.collection('data/users/' + id).doc('raglanDesigns');
         ref.onSnapshot(function (snap) {
+          var first = !answered && snap && !(snap.metadata && snap.metadata.fromCache);
+          if (first) answered = true;
           if (!snap || !snap.exists) { if (store.list.length) push(); return; }
           var data = snap.data(); if (!data || !data.store) return;
-          if ((data.updatedAt || 0) > (store.updatedAt || 0)) {
-            try { var s2 = JSON.parse(data.store); if (s2 && Array.isArray(s2.list)) { var keep = store.cur; store = s2; store.cur = (keep === 'shirt' || s2.list.some(function (x) { return x.id === keep; })) ? keep : 'shirt'; LS.set(KEY, JSON.stringify(store)); cache.key = null; apply(); } } catch (e) {}
+          if ((data.updatedAt || 0) > (store.updatedAt || 0) || (first && blankStart)) {
+            try { var s2 = JSON.parse(data.store); if (s2 && Array.isArray(s2.list)) {
+              /* storage came back empty: reopen the design that was open, and keep anything started while loading */
+              var keep = blankStart && !Prefs.touched() ? s2.cur : store.cur, made = blankStart ? store.list.filter(function (x) { return !s2.list.some(function (y) { return y.id === x.id; }); }) : [];
+              blankStart = blankStart && !first; store = s2;
+              if (made.length) { store.list = made.concat(store.list); store.updatedAt = Date.now(); window.__genSync.push(); }
+              store.cur = (keep === 'shirt' || s2.list.some(function (x) { return x.id === keep; })) ? keep : 'shirt'; LS.set(KEY, JSON.stringify(store)); cache.key = null; apply(); } } catch (e) {}
           } else if ((data.updatedAt || 0) < (store.updatedAt || 0) && !(snap.metadata && snap.metadata.fromCache)) push();
         }, function () {});
       });

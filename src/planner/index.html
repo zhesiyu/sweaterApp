@@ -2092,7 +2092,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
 
   function load() {
     try {
-      var raw = window.localStorage && window.localStorage.getItem(KEY);
+      var raw = Prefs.get(KEY);
       if (!raw) return;
       var o = JSON.parse(raw);
       if (o && o.S) for (var k in F) if (Object.prototype.hasOwnProperty.call(o.S, k)) S[k] = o.S[k];
@@ -2109,8 +2109,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
       if (o && (o.unit === 'in' || o.unit === 'cm')) unit = o.unit;
     } catch (e) { /* storage unavailable */ }
   }
-  function save() { try { window.localStorage.setItem(KEY, JSON.stringify({ S: S, unit: unit, rep12: true, shape1: true, arm1: true, lock1: true })); } catch (e) {} }
-  function clearSaved() { try { window.localStorage.removeItem(KEY); } catch (e) {} }
+  function save() { Prefs.set(KEY, JSON.stringify({ S: S, unit: unit, rep12: true, shape1: true, arm1: true, lock1: true })); }
 
   function toDisp(cm) { return unit === 'in' ? cm / 2.54 : cm; }
   function fromDisp(x) { return unit === 'in' ? x * 2.54 : x; }
@@ -3048,6 +3047,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
     clearTimeout(sync.timer); sync.timer = setTimeout(flushWrite, 600);
   }
   function flushWrite() {
+    if (!sync.loaded) return;   /* never save over a row count that has not been read yet; onRemote picks it up */
     if (!sync.ref || sync.writing || !sync.dirty) return;
     sync.dirty = false; sync.writing = true;
     var body = JSON.parse(JSON.stringify(cstate)), retried = false;
@@ -3067,11 +3067,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
   function onRemote(snap) {
     if (!snap) return;
-    if (!(snap.metadata && snap.metadata.fromCache)) { clearTimeout(sync.loadTimer); sync.loaded = true; }
+    var first = !sync.loaded && !(snap.metadata && snap.metadata.fromCache);
+    if (first) { clearTimeout(sync.loadTimer); sync.loaded = true; }
     if (snap.metadata && snap.metadata.hasPendingWrites) return;
     var rawRemote = snap.exists ? snap.data() : null, remote = rawRemote ? Calc.cleanState(Calc.sanitizeCounter(rawRemote)) : null;
     var remoteOld = rawRemote && !(Number(rawRemote.version) >= 2);
-    if (remote && remote.updatedAt > cstate.updatedAt) { var oy = cstate.counts.yoke; cstate = remote; saveCounterLocal(); renderCounter(); renderChecks(); if (oy !== remote.counts.yoke && location.hash !== '#counter') refreshMarkers(); }
+    if (remote && (remote.updatedAt > cstate.updatedAt || (first && sync.blankStart))) { var oy = cstate.counts.yoke; cstate = remote; saveCounterLocal(); renderCounter(); renderChecks(); if (oy !== remote.counts.yoke && location.hash !== '#counter') refreshMarkers(); }
     else if ((!remote && cstate.updatedAt > 0) || (remote && remote.updatedAt < cstate.updatedAt)) { if (!sync.writing) scheduleWrite(); return; }
     if (remoteOld && !sync.writing) { scheduleWrite(); return; }   /* rewrite a v1 doc in the v2 shape */
     if (!sync.dirty && !sync.writing) setSync(sync.loaded ? 'synced' : 'connecting');
@@ -3369,6 +3370,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
 
   load();
+  Prefs.on('planner', function () {   /* saved inputs arrived from the account */
+    S = Calc.defaults(); unit = 'cm'; load(); refreshInputValues();
+    document.getElementById('u-cm').setAttribute('aria-pressed', String(unit === 'cm'));
+    document.getElementById('u-in').setAttribute('aria-pressed', String(unit === 'in'));
+    render(); renderCounter();
+  });
   buildInputs();
   refreshInputValues();
   document.getElementById('u-cm').setAttribute('aria-pressed', String(unit === 'cm'));
@@ -3388,10 +3395,16 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   rb.addEventListener('click', function () { rc.classList.add('show'); rb.style.display = 'none'; document.getElementById('resetNo').focus(); });
   document.getElementById('resetNo').addEventListener('click', function () { rc.classList.remove('show'); rb.style.display = ''; rb.focus(); });
   document.getElementById('resetYes').addEventListener('click', function () {
-    S = Calc.defaults(); clearSaved(); selRow = null;
+    S = Calc.defaults(); save(); selRow = null;
     rc.classList.remove('show'); rb.style.display = ''; refreshInputValues(); render(); rb.focus();
   });
-  ['ychSec', 'ychFrom', 'ychTo'].forEach(function (id) { document.getElementById(id).addEventListener(id === 'ychSec' ? 'change' : 'input', function () { if (lastRes) yokeChart(lastRes); }); });
+  var YCH = ['ychSec', 'ychFrom', 'ychTo'];
+  function ychLoad(v) { try { (JSON.parse(v) || []).forEach(function (x, i) { if (YCH[i] && typeof x === 'string') document.getElementById(YCH[i]).value = x; }); } catch (e) {} }
+  YCH.forEach(function (id) { document.getElementById(id).addEventListener(id === 'ychSec' ? 'change' : 'input', function () {
+    Prefs.set('rspNext.ych', JSON.stringify(YCH.map(function (q) { return document.getElementById(q).value; }))); if (lastRes) yokeChart(lastRes);
+  }); });
+  ychLoad(Prefs.get('rspNext.ych'));
+  Prefs.on('ych', function (v) { ychLoad(v); if (lastRes) yokeChart(lastRes); });
   document.getElementById('copyBtn').addEventListener('click', function () { copyText(document.getElementById('instr').textContent, 'copyStatus', 'copyFallback', 'copyArea'); });
   document.getElementById('copyLaceBtn').addEventListener('click', function () { copyText(Calc.laceWritten(), 'copyLaceStatus', 'copyLaceFallback', 'copyLaceArea'); });
   document.getElementById('warns').addEventListener('toggle', function (e) { var d = e.target; if (d && d.getAttribute && d.getAttribute('data-wid')) openWarn[d.getAttribute('data-wid')] = d.open; }, true);
@@ -3400,6 +3413,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   renderChart();
   (function () {
     var raw = null; try { raw = JSON.parse(window.localStorage.getItem(CKEY) || 'null'); } catch (e) {}
+    sync.blankStart = !loadCounterLocal();   /* storage came back empty: the account's count wins over taps made while loading */
     cstate = Calc.mergeCounter(loadCounterLocal(), null);
     if (raw && !(Number(raw.version) >= 2)) saveCounterLocal();   /* migrate the saved v1 copy in place (done = old row − 1) */
   })();
@@ -3546,7 +3560,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
      Stays on for 30 minutes after the last tap or key press; any tap restarts the timer. */
   var AWAKE_KEY = 'raglanShirtPlanner.awake', IDLE_MS = 30 * 60 * 1000;
   var AW = { on: true, until: 0, lock: null, video: null, mode: '', blocked: false };
-  try { AW.on = localStorage.getItem(AWAKE_KEY) !== 'off'; } catch (e) {}
+  AW.on = Prefs.get(AWAKE_KEY) !== 'off';
+  Prefs.on('awake', function (v) { AW.on = v !== 'off'; if (AW.on) { AW.until = Date.now() + IDLE_MS; awakeAcquire(false); } else awakeRelease(); awakeUI(); });
   var NS_MP4 = 'data:video/mp4;base64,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', NS_WEBM = 'data:video/webm;base64,GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQRChYECGFOAZwEAAAAAAAg5EU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHYTbuMU6uEElTDZ1OsggGETbuMU6uEHFO7a1Osgggj7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsirXsYMPQkBNgI1MYXZmNjAuMTYuMTAwV0GNTGF2ZjYwLjE2LjEwMESJiECfYAAAAAAAFlSua0CmrgEAAAAAAAA414EBc8WIJR7Tt9gAkgScgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4ImwgRC6gRCagQKuAQAAAAAAAFzXgQJzxYjqvuvG9SrEPJyBACK1nIN1bmSIgQCGhkFfT1BVU1aqg2MuoFa7hATEtACDgQLhkZ+BAbWIQL9AAAAAAABiZIEQY6KTT3B1c0hlYWQBATgBQB8AAAAAABJUw2dA1nNzoGPAgGfImkWjh0VOQ09ERVJEh41MYXZmNjAuMTYuMTAwc3PWY8CLY8WIJR7Tt9gAkgRnyKFFo4dFTkNPREVSRIeUTGF2YzYwLjMxLjEwMiBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwMDAwMDAwMABzc9djwItjxYjqvuvG9SrEPGfIokWjh0VOQ09ERVJEh5VMYXZjNjAuMzEuMTAyIGxpYm9wdXNnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjAyLjAwODAwMDAwMAAfQ7Z1Rb3ngQCji4IAAIAIC+Y7I6tgo6OBAACAEAIAnQEqEAAQAABHCIWFiIWEiAICAAwNYAD+/6tQgKOKggAVgAgIrLMOxqOKggApgAgIrLMOxqOKggA9gAgIrLMOxqOKggBRgAgIrLMOxqOKggBlgAgIrLMOxqOKggB5gAgIrLMOxqOKggCNgAgIrLMOxqOKggChgAgIrLMOxqOKggC1gAgIrLMOxqOKggDJgAgIrLMOxqOVgQDIALEBAAEQEAAYABhYL/QACAAAo4qCAN2ACAissw7Go4qCAPGACAissw7Go4qCAQWACAissw7Go4qCARmACAissw7Go4qCAS2ACAissw7Go4qCAUGACAissw7Go4qCAVWACAissw7Go4qCAWmACAissw7Go4qCAX2ACAissw7Go4qCAZGACAissw7Go5WBAZAAsQEAARAQABgAGFgv9AAIAACjioIBpYAICKyzDsajioIBuYAICKyzDsajioIBzYAICKyzDsajioIB4YAICKyzDsajioIB9YAICKyzDsajioICCYAICKyzDsajioICHYAICKyzDsajioICMYAICKyzDsajioICRYAICKyzDsajioICWYAICKyzDsajlYECWACxAQABEBAAGAAYWC/0AAgAAKOKggJtgAgIrLMOxqOKggKBgAgIrLMOxqOKggKVgAgIrLMOxqOKggKpgAgIrLMOxqOKggK9gAgIrLMOxqOKggLRgAgIrLMOxqOKggLlgAgIrLMOxqOKggL5gAgIrLMOxqOKggMNgAgIrLMOxqOKggMhgAgIrLMOxqOVgQMgALEBAAEQEAAYABhYL/QACAAAo4qCAzWACAissw7Go4qCA0mACAissw7Go4qCA12ACAissw7Go4qCA3GACAissw7Go4qCA4WACAissw7Go4qCA5mACAissw7Go4qCA62ACAissw7Go4qCA8GACAissw7Go4qCA9WACAissw7Go4qCA+mACAissw7Go5WBA+gAsQEAARAQABgAGFgv9AAIAACjioID/YAICKyzDsajioIEEYAICKyzDsajioIEJYAICKyzDsajioIEOYAICKyzDsajioIETYAICKyzDsajioIEYYAICKyzDsajioIEdYAICKyzDsajioIEiYAICKyzDsajioIEnYAICKyzDsajioIEsYAICKyzDsajlYEEsACxAQABEBAAGAAYWC/0AAgAAKOKggTFgAgIrLMOxqOKggTZgAgIrLMOxqOKggTtgAgIrLMOxqOKggUBgAgIrLMOxqOKggUVgAgIrLMOxqOKggUpgAgIrLMOxqOKggU9gAgIrLMOxqOKggVRgAgIrLMOxqOKggVlgAgIrLMOxqOKggV5gAgIrLMOxqOVgQV4ALEBAAEQEBRgAGFgv9AAIAAAo4qCBY2ACAissw7Go4qCBaGACAissw7Go4qCBbWACAissw7Go4qCBcmACAissw7Go4qCBd2ACAissw7Go4qCBfGACAissw7Go4qCBgWACAissw7Go4qCBhmACAissw7Go4qCBi2ACAissw7Go4qCBkGACAissw7Go5WBBkAAsQEAARAQABgAGFgv9AAIAACjioIGVYAICKyzDsajioIGaYAICKyzDsajioIGfYAICKyzDsajioIGkYAICKyzDsajioIGpYAICKyzDsajioIGuYAICKyzDsajioIGzYAICKyzDsajioIG4YAICKyzDsajioIG9YAICKyzDsajioIHCYAICKyzDsajlYEHCACxAQABEBAAGAAYWC/0AAgAAKOKggcdgAgIrLMOxqOKggcxgAgIrLMOxqOKggdFgAgIrLMOxqOKggdZgAgIrLMOxqOKggdtgAgIrLMOxqOKggeBgAgIrLMOxqOKggeVgAgIrLMOxqOKggepgAgIrLMOxqOKgge9gAgIrLMOxqCToYqCB9EACAissw7GdaKEAM3+YBxTu2uRu4+zgQC3iveBAfGCAmDwgRA=';
   function awakeVideo() {
     if (AW.video) return AW.video;
@@ -3595,7 +3610,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = Calc;
   }
   document.getElementById('awakeBtn').addEventListener('click', function () {
     AW.on = !AW.on;
-    try { localStorage.setItem(AWAKE_KEY, AW.on ? 'on' : 'off'); } catch (e) {}
+    Prefs.set(AWAKE_KEY, AW.on ? 'on' : 'off');
     if (AW.on) { AW.until = Date.now() + IDLE_MS; AW.blocked = false; awakeAcquire(true); } else awakeRelease();
     awakeUI();
   });
@@ -3944,7 +3959,7 @@ var SwatchUI = (function () {
 
   /* ---------- storage ---------- */
   function load() {
-    var o = null; try { o = JSON.parse(localStorage.getItem(SKEY) || 'null'); } catch (e) {}
+    var o = null; try { o = JSON.parse(Prefs.get(SKEY) || 'null'); } catch (e) {}
     if (o && o.cur) doc = Swatch.sanitize(o.cur);
     if (o && Array.isArray(o.lib)) lib = o.lib.map(function (x) { return { name: String(x.name || 'Swatch'), doc: Swatch.sanitize(x.doc) }; }).filter(function (x) { return x.doc; });
     if (o && o.ui) ['tool', 'stitch', 'yarn', 'pS', 'pC', 'cs', 'side', 'fit', 'pz', 'tap'].forEach(function (k) { if (o.ui[k] !== undefined) ui[k] = o.ui[k]; });
@@ -3955,10 +3970,10 @@ var SwatchUI = (function () {
   }
   function saveSoon() {
     clearTimeout(dirtyT);
-    dirtyT = setTimeout(function () { try { localStorage.setItem(SKEY, JSON.stringify({ cur: doc, lib: lib, ui: ui })); } catch (e) {} }, 250);
+    dirtyT = setTimeout(function () { Prefs.set(SKEY, JSON.stringify({ cur: doc, lib: lib, ui: ui })); }, 250);
   }
   function plannerGauge() {
-    var S = null; try { S = (JSON.parse(localStorage.getItem(PKEY) || 'null') || {}).S; } catch (e) {}
+    var S = null; try { S = (JSON.parse(Prefs.get(PKEY) || 'null') || {}).S; } catch (e) {}
     var d = Calc.defaults(); S = S || d;
     function g(n, l, dn, dl) { var a = +S[n] || d[dn], b = +S[l] || d[dl]; return a / b * 10; }
     return { sts: g('lSts', 'lStsLen', 'lSts', 'lStsLen'), rows: g('lRows', 'lRowsLen', 'lRows', 'lRowsLen') };
@@ -4687,7 +4702,7 @@ var SwatchUI = (function () {
       var i = -1; lib.forEach(function (x, k) { if (x.name === nm) i = k; });
       var entry = { name: nm, doc: Swatch.clone(doc) };
       if (i >= 0) lib[i] = entry; else lib.push(entry);
-      saveSoon(); syncInputs(); flash('Saved “' + nm + '” on this device.');
+      saveSoon(); syncInputs(); flash(Prefs.fits(JSON.stringify({ cur: doc, lib: lib, ui: ui })) ? 'Saved “' + nm + '”.' : 'Saved “' + nm + '” on this device only: the library is too big to sync. Delete a few swatches.');
     });
     $('swLib').addEventListener('change', function () {
       var i = this.value; if (i === '') return; var x = lib[+i]; if (!x) return;
@@ -4737,6 +4752,11 @@ var SwatchUI = (function () {
     if (!built) { built = true; load(); buildPalette(); buildYarns(); bind(); syncInputs(); }
     changed(false);
   }
+  Prefs.on('swatch', function () {   /* saved swatches arrived from the account */
+    if (!built) return;
+    clearTimeout(dirtyT); doc = null; lib = []; undo = []; redo = []; load(); buildYarns(); syncInputs(); syncTap();
+    if (!$('swatchView').hidden) changed(false);
+  });
   return { show: show, _state: function () { return { doc: doc, ui: ui, lib: lib }; }, _render: renderPreview };
 })();
 

@@ -9,7 +9,7 @@
 
   /* ---------- store ---------- */
   function uid() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
-  var store = null;
+  var store = null, blankStart = !LS.get(KEY);
   try { store = JSON.parse(LS.get(KEY) || 'null'); } catch (e) { store = null; }
   if (!store || !Array.isArray(store.list)) store = { v: 1, cur: 'shirt', list: [], updatedAt: 0 };
   function cur() { return store.list.filter(function (d) { return d.id === store.cur; })[0] || null; }
@@ -167,7 +167,7 @@
   function swatchSources() {
     var out = [['none', 'Stockinette (no repeat)']];
     Swatch.PRESETS.forEach(function (p) { if (p.id !== 'st') out.push(['preset:' + p.id, p.name]); });
-    var st = null; try { st = JSON.parse(LS.get('raglanShirtPlanner.swatch.v1') || 'null'); } catch (e) {}
+    var st = null; try { st = JSON.parse(Prefs.get('raglanShirtPlanner.swatch.v1') || 'null'); } catch (e) {}
     if (st && st.lib) st.lib.forEach(function (it, k) { out.push(['saved:' + k, 'Saved swatch: ' + (it.name || 'Swatch ' + (k + 1))]); });
     if (st && st.cur) out.push(['open', 'The chart open in the Swatch tab' + (st.cur.name ? ' (' + st.cur.name + ')' : '')]);
     return { list: out, st: st };
@@ -460,9 +460,9 @@
   /* ---------- sync across devices (same database as the row counter) ---------- */
   (function sync() {
     if (!window.claude || !window.claude.use) return;
-    var ref = null, busy = false, again = false;
+    var ref = null, busy = false, again = false, answered = false;
     function push() {
-      if (!ref) return;
+      if (!ref || !answered) return;   /* never save over designs that have not been read yet */
       if (busy) { again = true; return; }
       busy = true;
       var body0 = { store: JSON.stringify(store), updatedAt: store.updatedAt || Date.now() };
@@ -475,10 +475,17 @@
       return user.id().then(function (id) {
         ref = db.collection('data/users/' + id).doc('raglanDesigns');
         ref.onSnapshot(function (snap) {
+          var first = !answered && snap && !(snap.metadata && snap.metadata.fromCache);
+          if (first) answered = true;
           if (!snap || !snap.exists) { if (store.list.length) push(); return; }
           var data = snap.data(); if (!data || !data.store) return;
-          if ((data.updatedAt || 0) > (store.updatedAt || 0)) {
-            try { var s2 = JSON.parse(data.store); if (s2 && Array.isArray(s2.list)) { var keep = store.cur; store = s2; store.cur = (keep === 'shirt' || s2.list.some(function (x) { return x.id === keep; })) ? keep : 'shirt'; LS.set(KEY, JSON.stringify(store)); cache.key = null; apply(); } } catch (e) {}
+          if ((data.updatedAt || 0) > (store.updatedAt || 0) || (first && blankStart)) {
+            try { var s2 = JSON.parse(data.store); if (s2 && Array.isArray(s2.list)) {
+              /* storage came back empty: reopen the design that was open, and keep anything started while loading */
+              var keep = blankStart && !Prefs.touched() ? s2.cur : store.cur, made = blankStart ? store.list.filter(function (x) { return !s2.list.some(function (y) { return y.id === x.id; }); }) : [];
+              blankStart = blankStart && !first; store = s2;
+              if (made.length) { store.list = made.concat(store.list); store.updatedAt = Date.now(); window.__genSync.push(); }
+              store.cur = (keep === 'shirt' || s2.list.some(function (x) { return x.id === keep; })) ? keep : 'shirt'; LS.set(KEY, JSON.stringify(store)); cache.key = null; apply(); } } catch (e) {}
           } else if ((data.updatedAt || 0) < (store.updatedAt || 0) && !(snap.metadata && snap.metadata.fromCache)) push();
         }, function () {});
       });

@@ -19,4 +19,4 @@ This is the simpler version (`no-3d` branch): it leaves out the export to the 3D
 | `src/gen/` | The generator: `rag.js` (raglan sizing maths), `gen.js` (pattern engine), `genui.js` (designs library, Design / Pattern / Knit), `gen.css`, `gen_markup.html`. |
 | `tests/test_gen.js` | `node tests/test_gen.js` checks that every generated row uses and makes the right number of stitches (should print `FAILS 0`). |
 
-The page saves inputs in the browser. When it runs as a claude.ai artifact, the row counter and designs also sync between devices.
+The page saves inputs in the browser. When it runs as a claude.ai artifact, the row counter, designs and every setting (`src/next/prefs.js`) are also kept in your account, so they come back when the app is reopened.

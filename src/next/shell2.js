@@ -1,6 +1,6 @@
 (function () {
   var $ = function (id) { return document.getElementById(id); };
-  var LS = { get: function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set: function (k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
+  var LS = Prefs;
   var MODES = { '#counter': 'knit', '#planner': 'pattern', '#design': 'design', '#swatch': 'swatch' };
   var body = document.body, lastMode = null;
 
@@ -66,6 +66,8 @@
   $('advOn').checked = LS.get('rspNext.adv') === '1';
   function applyAdv() { $('inputs').classList.toggle('show-adv', $('advOn').checked); LS.set('rspNext.adv', $('advOn').checked ? '1' : '0'); }
   $('advOn').addEventListener('change', applyAdv); applyAdv();
+  Prefs.on('adv', function (v) { $('advOn').checked = v === '1'; applyAdv(); });
+  Prefs.on('step', function (v) { if (STEP_IDS.indexOf(v) >= 0) goStep(v, false); });
   if (window.MutationObserver) new MutationObserver(function () { if (!applying) applyStep(); }).observe($('inputs'), { childList: true });
   /* stop the section summaries from closing a step */
   $('inputs').addEventListener('click', function (e) { var s = e.target.closest('details.sec > summary'); if (s) e.preventDefault(); });

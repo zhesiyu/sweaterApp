@@ -34,7 +34,7 @@ for cid in ['yokeCard', 'tlCard', 'laceCard', 'ychartCard', 'garmentCard', 'inst
     cards[cid] = block(old, '<div class="card" id="%s">' % cid)
 grid2 = block(old, '<div class="grid2">')
 swatch = block(old, '<section class="wrap sw-view" id="swatchView"')
-footnote = '<p class="footnote">Your inputs are remembered on this device when your browser allows it. All maths runs locally on this page.</p>'
+footnote = '<p class="footnote" id="prefNote">Your settings are remembered on this device when your browser allows it. All maths runs locally on this page.</p>'
 
 def ic(d, cls='ic'):
     return '<svg class="%s" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">%s</svg>' % (cls, d)
@@ -215,17 +215,19 @@ out = out.replace('<title>Raglan Shirt Planner</title>', '<title>Raglan Shirt Pl
 out = out.replace('family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Inter:wght@400;500;600&display=swap',
                   'family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap')
 s0 = out.index('<style>') + len('<style>'); s1 = out.index('</style>')
-early = '''<script>
-(function(){var ok={'#counter':1,'#planner':1,'#design':1,'#swatch':1};
-if(!ok[location.hash]){var m=null;try{m=localStorage.getItem('rspNext.mode')}catch(e){}
+early = '<script>\n' + open(os.path.join(ROOT, 'src/next/prefs.js'), encoding='utf-8').read() + '''(function(){var ok={'#counter':1,'#planner':1,'#design':1,'#swatch':1};
+if(!ok[location.hash]){var m=Prefs.get('rspNext.mode');
+Prefs.on('mode',function(v){if(ok[v]&&location.hash!==v)location.hash=v});
 try{history.replaceState(null,'',ok[m]?m:'#counter')}catch(e){location.hash=ok[m]?m:'#counter'}}})();
 /* Simplified charts: only the raglan stitches, their increases and SIDE stitches either side; shared by every whole-row chart */
 var SimpleChart=(function(){var K='rspNext.simpleChart',o={on:false,SIDE:5};
-try{o.on=localStorage.getItem(K)==='1'}catch(e){}
+o.on=Prefs.get(K)==='1';
 function sync(){[].forEach.call(document.querySelectorAll('[data-simple]'),function(b){b.setAttribute('aria-pressed',String(o.on))})}
 document.addEventListener('DOMContentLoaded',sync);
 document.addEventListener('click',function(e){if(!(e.target.closest&&e.target.closest('[data-simple]')))return;
-o.on=!o.on;try{localStorage.setItem(K,o.on?'1':'0')}catch(er){}sync();document.dispatchEvent(new Event('simplechart'))});
+set(!o.on);Prefs.set(K,o.on?'1':'0')});
+function set(on){o.on=on;sync();document.dispatchEvent(new Event('simplechart'))}
+Prefs.on('simple',function(v){set(v==='1')});
 return o})();
 </script>'''
 out = out[:s0] + '\n' + css + out[s1:]
